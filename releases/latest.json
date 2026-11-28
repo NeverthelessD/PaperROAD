@@ -1,11 +1,11 @@
 {
-  "version": "1.1.0",
-  "date": "2026-11-13",
-  "zip": "PaperROAD-1.1.0.zip",
-  "sha256": "3ef2c28d6ad7a4402704a559f63efde19dfcb55fc7b57bdc6b2bc61687e425a4",
-  "size": 12628636,
+  "version": "1.2.0",
+  "date": "2026-11-28",
+  "zip": "PaperROAD-1.2.0.zip",
+  "sha256": "2e0443a2a0ce300df0557e6943e5619237e897cadfd4fdf92de1ac612b2eef1e",
+  "size": 12719950,
   "notes": [
-    "창이 앞에 있을 때도 창 맨 위를 잡아 옮길 수 있어요",
-    "⌫(지우기 키)로 처음 화면으로 돌아가요 (페이지 · 사진을 골라 둔 때는 지우기)"
+    "PDF ↔ PPT 변환: PDF를 슬라이드로, PPT를 PDF로 (원본 비율 그대로)",
+    "PPT 파일을 첫 화면에 놓으면 바로 PDF로 바꾸는 화면이 열려요"
   ]
 }
