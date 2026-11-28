@@ -34,11 +34,13 @@ type Item struct {
 	Name     string `json:"name"` // 확장자 포함
 	Base     string `json:"base"` // 확장자 뺀 이름
 	Ext      string `json:"ext"`  // 소문자, 점 없이
-	Kind     string `json:"kind"` // pdf | image
+	Kind     string `json:"kind"` // pdf | image | ppt
 	Size     int64  `json:"size"`
 	Pages    int    `json:"pages"` // PDF 쪽 수 (그림은 1)
 	Dir      string `json:"dir"`   // 원본 폴더 (올린 파일은 "")
 	Uploaded bool   `json:"uploaded"`
+	SlideW   int64  `json:"slideW,omitempty"` // PPT 슬라이드 크기 (EMU, pptx 만)
+	SlideH   int64  `json:"slideH,omitempty"`
 	path     string
 }
 
@@ -74,6 +76,8 @@ func (f *Files) cleanWork() {
 	os.MkdirAll(f.workDir(), 0o755)
 }
 
+var pptExts = map[string]bool{"pptx": true, "ppt": true, "ppsx": true, "pps": true}
+
 var imageExts = map[string]bool{"jpg": true, "jpeg": true, "png": true, "heic": true, "heif": true, "gif": true, "webp": true, "tif": true, "tiff": true, "bmp": true}
 
 func kindOf(name string) (string, string) {
@@ -83,6 +87,9 @@ func kindOf(name string) (string, string) {
 	}
 	if imageExts[ext] {
 		return "image", ext
+	}
+	if pptExts[ext] {
+		return "ppt", ext
 	}
 	return "", ext
 }
@@ -101,7 +108,7 @@ func (f *Files) add(path string, uploaded bool) (*Item, error) {
 	name := composeHangul(filepath.Base(path))
 	kind, ext := kindOf(name)
 	if kind == "" {
-		return nil, fmt.Errorf("%s 파일은 다룰 수 없어요 (PDF · JPG · PNG · HEIC 만)", strings.ToUpper(ext))
+		return nil, fmt.Errorf("%s 파일은 다룰 수 없어요 (PDF · JPG · PNG · HEIC · PPT 만)", strings.ToUpper(ext))
 	}
 	it := &Item{ID: randID(8), Name: name, Base: strings.TrimSuffix(name, filepath.Ext(name)), Ext: ext, Kind: kind,
 		Size: st.Size(), Pages: 1, Uploaded: uploaded, path: path}
@@ -114,6 +121,16 @@ func (f *Files) add(path string, uploaded bool) (*Item, error) {
 			return nil, err
 		}
 		it.Pages = n
+	}
+	if kind == "ppt" {
+		it.Pages = 0 // 모르면 0 (옛 .ppt 는 바꾼 뒤에 알 수 있어요)
+		if ext == "pptx" || ext == "ppsx" {
+			n, cx, cy, err := pptxInfo(path)
+			if err != nil {
+				return nil, err
+			}
+			it.Pages, it.SlideW, it.SlideH = n, cx, cy
+		}
 	}
 	if (ext == "heic" || ext == "heif") && !canConvertHEIC() {
 		return nil, errors.New("이 컴퓨터에서는 HEIC 사진을 읽을 수 없어요")
@@ -293,8 +310,10 @@ func (a *App) handlePick(w http.ResponseWriter, r *http.Request) {
 		switch in.Kind {
 		case "image":
 			types = `{"public.image"}`
+		case "ppt":
+			types = `{"org.openxmlformats.presentationml.presentation", "com.microsoft.powerpoint.ppt", "org.openxmlformats.presentationml.slideshow"}`
 		case "any":
-			types = `{"com.adobe.pdf", "public.image"}`
+			types = `{"com.adobe.pdf", "public.image", "org.openxmlformats.presentationml.presentation", "com.microsoft.powerpoint.ppt"}`
 		}
 		multi := ""
 		if in.Multiple {

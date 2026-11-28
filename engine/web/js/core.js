@@ -106,6 +106,8 @@ const ICON = {
   upload: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"></path><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>',
   pdfdoc: '<svg width="30" height="36" viewBox="0 0 30 36" aria-hidden="true"><path d="M3 1h17l9 9v23a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z" fill="var(--surface)" stroke="var(--faint)" stroke-width="1.5"></path><path d="M20 1v9h9" fill="none" stroke="var(--faint)" stroke-width="1.5"></path><rect x="0" y="20" width="22" height="11" rx="2.5" fill="var(--pdf)"></rect><text x="11" y="28.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF" font-family="IBM Plex Sans KR, sans-serif">PDF</text></svg>',
   folder: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"></path></svg>',
+  slides: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path><path d="M8 9h5M11 7l2 2-2 2"></path></svg>',
+  pptdoc: '<svg width="30" height="36" viewBox="0 0 30 36" aria-hidden="true"><path d="M3 1h17l9 9v23a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z" fill="var(--surface)" stroke="var(--faint)" stroke-width="1.5"></path><path d="M20 1v9h9" fill="none" stroke="var(--faint)" stroke-width="1.5"></path><rect x="0" y="20" width="22" height="11" rx="2.5" fill="var(--ppt)"></rect><text x="11" y="28.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="#FFFFFF" font-family="IBM Plex Sans KR, sans-serif">PPT</text></svg>',
   file: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"></path><path d="M15 2v5h5"></path></svg>',
 };
 PR.ICON = ICON;
@@ -115,6 +117,7 @@ const fmt = {
   jpg: '<span class="fmt img">JPG</span>',
   png: '<span class="fmt img">PNG</span>',
   heic: '<span class="fmt img">HEIC</span>',
+  ppt: '<span class="fmt ppt">PPT</span>',
 };
 
 // ---------------------------------------------------------------- 알림
@@ -235,7 +238,8 @@ async function pickFiles(kind = 'any', multiple = true) {
     const inp = $('#fileInput');
     inp.value = '';
     inp.multiple = multiple;
-    inp.accept = kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'image' ? 'image/*,.heic,.heif' : 'application/pdf,.pdf,image/*,.heic,.heif';
+    const PPTX = '.pptx,.ppt,.ppsx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint';
+    inp.accept = kind === 'pdf' ? 'application/pdf,.pdf' : kind === 'image' ? 'image/*,.heic,.heif' : kind === 'ppt' ? PPTX : 'application/pdf,.pdf,image/*,.heic,.heif,' + PPTX;
     inp.onchange = async () => resolve(await uploadFiles(inp.files));
     inp.click();
   });

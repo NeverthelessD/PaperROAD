@@ -13,9 +13,10 @@ const TASKS = {
   organize: { title: '회전 · 삭제', icon: ICON.rotate, desc: '누운 페이지는 세우고, 필요 없는 페이지는 지워요.', flow: `<span class="fl"><span class="fmt pdf">PDF</span>→<span class="fmt pdf">PDF</span></span>` },
   convert: { title: '압축 · PDF → 이미지', icon: ICON.compress, desc: '용량을 줄이거나, PDF를 JPG · PNG 이미지로 바꿔요.', flow: `<span class="fl"><span class="fmt pdf">PDF</span>→<span class="fmt img">JPG</span><span class="fmt img">PNG</span></span>` },
   img2pdf: { title: '이미지 → PDF', icon: ICON.image, desc: '사진과 스캔 이미지를 모아 PDF 한 파일로 만들어요.', flow: `<span class="fl"><span class="fmt img">JPG</span><span class="fmt img">PNG</span>→<span class="fmt pdf">PDF</span></span>` },
+  office: { title: 'PDF ↔ PPT 변환', icon: ICON.slides, desc: 'PDF를 슬라이드로, 슬라이드를 PDF로 — 원본 비율 그대로 바꿔요.', flow: `<span class="fl"><span class="fmt pdf">PDF</span>⇄<span class="fmt ppt">PPT</span></span>`, badge: '새 기능' },
 };
-const TASK_ORDER = ['merge', 'split', 'organize', 'convert', 'img2pdf'];
-const RECENT_LABEL = { merge: '합치기', organize: '회전 · 삭제', split: '분할', jpg: 'JPG 저장', compress: '압축', toimg: 'PDF → 이미지', img2pdf: '이미지 → PDF' };
+const TASK_ORDER = ['merge', 'split', 'organize', 'convert', 'img2pdf', 'office'];
+const RECENT_LABEL = { merge: '합치기', organize: '회전 · 삭제', split: '분할', jpg: 'JPG 저장', compress: '압축', toimg: 'PDF → 이미지', img2pdf: '이미지 → PDF', toppt: 'PDF → PPT', topdf: 'PPT → PDF' };
 
 function toolbar(title, flow, right = '') {
   return `<div class="toolbar">
@@ -33,10 +34,10 @@ function footer(left) {
 
 function emptyDrop(kind, title, sub) {
   return `<div class="emptydrop" data-drop="here">
-    <span style="color: var(--muted)">${kind === 'image' ? ICON.image : ICON.pdfdoc}</span>
+    <span style="color: var(--muted)">${kind === 'image' ? ICON.image : kind === 'ppt' ? ICON.pptdoc : ICON.pdfdoc}</span>
     <h2>${esc(title)}</h2>
     <p>${esc(sub)}</p>
-    <button type="button" class="btn primary" data-act="pick">${ICON.plus}${kind === 'image' ? '사진 고르기' : 'PDF 고르기'}</button>
+    <button type="button" class="btn primary" data-act="pick">${ICON.plus}${kind === 'image' ? '사진 고르기' : kind === 'ppt' ? 'PPT 고르기' : 'PDF 고르기'}</button>
   </div>`;
 }
 
@@ -66,6 +67,9 @@ function go(screen, items) {
     setConvertFile(items);
   } else if (screen === 'img2pdf' && items) {
     imgAdd(items, false);
+  } else if (screen === 'office') {
+    if (items) PR.setOfficeItems(items);
+    PR.loadApps(true);
   }
   render();
   view.scrollTop = 0;
@@ -73,7 +77,7 @@ function go(screen, items) {
 PR.go = go;
 
 function render() {
-  const r = { home: renderHome, merge: renderMerge, split: renderSplit, convert: renderConvert, img2pdf: renderImg }[S.screen] || renderHome;
+  const r = { home: renderHome, merge: renderMerge, split: renderSplit, convert: renderConvert, img2pdf: renderImg, office: PR.renderOffice }[S.screen] || renderHome;
   view.innerHTML = r();
   observeThumbs(view);
 }
@@ -124,7 +128,7 @@ function renderHome() {
     return `<button type="button" class="card" data-act="task" data-task="${k}" data-drop="${k}">
       <span class="ic">${t.icon}</span>
       <span class="body">
-        <span class="head"><b>${esc(t.title)}</b>${t.flow}</span>
+        <span class="head"><b>${esc(t.title)}</b>${t.flow}${t.badge ? `<span class="new">${esc(t.badge)}</span>` : ''}</span>
         <span class="desc">${esc(t.desc)}</span>
       </span>
       ${ICON.chev}
@@ -144,15 +148,15 @@ function renderHome() {
         <span class="chip">PDF 페이지 정리 · 변환</span>
         <h1>무엇을 할까요?</h1>
         <p>작업을 고르고 PDF를 넣으면 바로 시작해요.<br>카드 위로 파일을 끌어다 놓아도 돼요.</p>
-        <div class="formats">다룰 수 있는 형식 ${fmt.pdf} ${fmt.jpg} ${fmt.png} ${S.settings.heic === false ? '' : fmt.heic}</div>
+        <div class="formats">다룰 수 있는 형식 ${fmt.pdf} ${fmt.jpg} ${fmt.png} ${S.settings.heic === false ? '' : fmt.heic} ${fmt.ppt}</div>
       </div>
       ${heroArt()}
     </section>
     <div class="cards">
       ${cards}
-      <div class="dropcard" data-drop="any">
+      <div class="dropcard wide" data-drop="any">
         ${ICON.pdfdoc}
-        <span class="msg">여기에 파일을 놓으면<br>어떤 작업을 할지 물어봐요</span>
+        <span class="msg">여기에 파일을 놓으면 어떤 작업을 할지 물어봐요.<br>PPT 파일을 놓으면 바로 ‘PPT → PDF’로 가요.</span>
         <button type="button" class="btn" data-act="pick-any">파일 고르기</button>
       </div>
     </div>
@@ -176,10 +180,12 @@ PR.loadRecent = loadRecent;
 function chooseTask(items) {
   const pdfs = items.filter((i) => i.kind === 'pdf');
   const imgs = items.filter((i) => i.kind === 'image');
+  const ppts = items.filter((i) => i.kind === 'ppt');
   const opts = [];
   if (pdfs.length) opts.push(...['merge', 'split', 'organize', 'convert']);
   if (imgs.length) opts.push('img2pdf');
-  const what = pdfs.length && imgs.length ? `PDF ${pdfs.length}개 · 사진 ${imgs.length}장` : pdfs.length ? `PDF ${pdfs.length}개` : `사진 ${imgs.length}장`;
+  if (pdfs.length || ppts.length) opts.push('office');
+  const what = [pdfs.length ? `PDF ${pdfs.length}개` : '', ppts.length ? `PPT ${ppts.length}개` : '', imgs.length ? `사진 ${imgs.length}장` : ''].filter(Boolean).join(' · ');
   const m = modal(`<div class="choose" role="dialog" aria-modal="true" aria-label="어떤 작업을 할까요?">
     <h2>어떤 작업을 할까요?</h2>
     <p>${esc(what)}를 넣었어요.</p>
@@ -192,8 +198,9 @@ function chooseTask(items) {
     if (!b) return;
     m.close();
     const k = b.dataset.task;
-    go(k, k === 'img2pdf' ? imgs : pdfs);
+    go(k, k === 'img2pdf' ? imgs : k === 'office' ? pdfs.concat(ppts) : pdfs);
     if (k !== 'img2pdf' && imgs.length) toast(`사진 ${imgs.length}장은 넣지 않았어요`, { sub: "사진은 '이미지 → PDF'에서 PDF로 만들 수 있어요" });
+    else if (k !== 'office' && ppts.length) toast(`PPT ${ppts.length}개는 넣지 않았어요`, { sub: "PPT는 'PDF ↔ PPT 변환'에서 PDF로 바꿀 수 있어요" });
   });
 }
 
@@ -201,8 +208,10 @@ function chooseTask(items) {
 
 function onlyPDFs(items, where) {
   const pdfs = items.filter((i) => i.kind === 'pdf');
-  const n = items.length - pdfs.length;
+  const ppt = items.filter((i) => i.kind === 'ppt').length;
+  const n = items.length - pdfs.length - ppt;
   if (n) toast(`사진 ${n}장은 ${where}에 넣을 수 없어요`, { sub: "사진은 '이미지 → PDF'에서 PDF로 만들 수 있어요" });
+  else if (ppt) toast(`PPT ${ppt}개는 ${where}에 넣을 수 없어요`, { sub: "PPT는 'PDF ↔ PPT 변환'에서 PDF로 바꿀 수 있어요" });
   return pdfs;
 }
 
@@ -619,8 +628,10 @@ async function toImages() {
 
 function imgAdd(items, doRender = true) {
   const imgs = items.filter((i) => i.kind === 'image');
-  const n = items.length - imgs.length;
+  const n = items.filter((i) => i.kind === 'pdf').length;
+  const np = items.filter((i) => i.kind === 'ppt').length;
   if (n) toast(`PDF ${n}개는 넣지 않았어요`, { sub: "PDF를 합치려면 '합치기 · 순서 바꾸기'를 써 주세요" });
+  else if (np) toast(`PPT ${np}개는 넣지 않았어요`, { sub: "PPT는 'PDF ↔ PPT 변환'에서 PDF로 바꿀 수 있어요" });
   for (const it of imgs) IP.items.push({ k: newKey(), id: it.id, r: 0 });
   if (imgs.length && (!IP.name || IP.name === '사진모음') && IP.items.length === imgs.length && imgs.length === 1) IP.name = imgs[0].base;
   if (doRender) render();
@@ -851,6 +862,7 @@ PR.pollUpdate = pollUpdate;
 
 // 지금 화면에 넣은 PDF 를 목록에서 빼요 (분할 · 압축/변환) — 원본 파일은 그대로
 function unloadCurrent() {
+  if (S.screen === 'office') return PR.officeUnload();
   if (S.screen === 'split' && SP.id) {
     const prev = { id: SP.id, sel: new Set(SP.sel), ranges: SP.ranges };
     const name = S.files[SP.id] ? S.files[SP.id].name : '파일';
@@ -880,6 +892,7 @@ function imgRemove(keys) {
 function clearAll() {
   if (S.screen === 'merge') mergeClear();
   else if (S.screen === 'img2pdf') imgRemove(IP.items.map((x) => x.k));
+  else if (S.screen === 'office') PR.officeClear();
 }
 
 Object.assign(PR, { unloadCurrent, imgRemove, clearAll, M, SP, CV, IP, mergeAdd, mergeUndo, mergeRotate, mergeDelete, mergeRemoveFile, mergeMoveFile, mergeMovePages, mergeSave,

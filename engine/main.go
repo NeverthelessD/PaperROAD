@@ -50,6 +50,8 @@ type App struct {
 	upd    *Updater
 	comp   *Compressor
 	images *ImageJobs
+	ppt    *PptJobs
+	topdf  *ToPDF
 }
 
 var app *App
@@ -90,6 +92,8 @@ func main() {
 	app.upd = NewUpdater(support)
 	app.comp = NewCompressor(support)
 	app.images = NewImageJobs()
+	app.ppt = NewPptJobs()
+	app.topdf = NewToPDF()
 	app.files.cleanWork()
 
 	go heartbeat(support)
@@ -355,6 +359,14 @@ func (a *App) routes() http.Handler {
 	api("/api/images/put", a.handleImagesPut)
 	api("/api/images/end", a.handleImagesEnd)
 	api("/api/img2pdf", a.handleImg2PDF)
+	api("/api/toppt/begin", a.handlePptBegin)
+	api("/api/toppt/put", a.handlePptPut)
+	api("/api/toppt/note", a.handlePptNote)
+	api("/api/toppt/end", a.handlePptEnd)
+	api("/api/topdf/apps", a.handleOfficeApps)
+	api("/api/topdf/start", a.handleToPDFStart)
+	api("/api/topdf/status", a.handleToPDFStatus)
+	api("/api/topdf/cancel", a.handleToPDFCancel)
 
 	// 결과
 	api("/api/recent", a.handleRecent)

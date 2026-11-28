@@ -25,12 +25,13 @@ PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon). made by. Nevertheless
 - [x] 10. v1.1.0 (사용자 요청): 창이 앞에 있을 때 맨 위를 잡아도 창이 안 옮겨짐 → main.swift DragStrip(맨 위 52pt) · smoke M1(scripts/drag-test.swift)
       · ⌫ 뒤로 가기(ROAD 앱 공통, 고른 페이지 · 사진이 있으면 ⌫ 는 지우기가 먼저, ⌘[ 도 뒤로) → 맥 빌드 서버 통과(M1 창 옮기기 실제 확인) · 내보냄
 
-- [ ] 11. v1.2.0 (사용자 요청 2026-11-28): PDF → PPT · PPT → PDF, 원본 비율 그대로
-      · [x] 시안: 디자인 캔버스에 'v1.2 새 기능' 줄 추가 (첫 화면 카드 6개 + 넓은 놓는 곳 · PDF → PPT · PPT → PDF · 다크/바꾸는 중 · 프로그램 없음 창)
-      · [ ] 사용자 "확정" → 엔진(pptx 쓰기 · PowerPoint/Keynote 자동화) · 화면 · 시험 · 빌드 · 내보내기
-      · 계획: PDF → PPT = pdf.js 로 쪽을 그림으로 그려 슬라이드 크기 = 쪽 크기(1pt = 12700 EMU)인 pptx 를 Go 로 직접 씀.
-        PPT → PDF = 사용자 맥의 PowerPoint(먼저, 글꼴이 가장 정확) → 안 되면 Keynote, osascript. Info.plist 에 NSAppleEventsUsageDescription.
-        사용자 맥에는 PowerPoint · Keynote 둘 다 있음(2026-11-28 확인).
+- [ ] 11. v1.2.0 (사용자 요청 2026-11-28): PDF → PPT · PPT → PDF, 원본 비율 그대로 '깨짐 없이'
+      · [x] 시안: 디자인 캔버스 'v1.2 새 기능' 줄 (첫 화면 카드 6개 + 넓은 놓는 곳 · PDF → PPT · PPT → PDF · 다크/바꾸는 중 · 프로그램 없음 창) → 2026-11-28 "확정"
+      · [x] 엔진: pptx.go(+pptxtpl/) · topdf.go · files.go(kind ppt) · go test (LibreOffice 로 다시 바꿔 A4 크기 그대로 확인)
+      · [x] 화면: js/office.js · 첫 화면 카드 · 고르는 창 · 끌어 놓기(PPT 만 → 바로 PPT → PDF) · ⌫ 뒤로 · 라이트/다크
+      · [x] 리눅스 Playwright: PDF → PPT 저장, PPT 2개 → PDF(LibreOffice), 프로그램 없음 창, 쪽 크기 그대로(16:9 → 960×540pt, 4:3 → 720×540pt)
+      · [x] Info.plist: NSAppleEventsUsageDescription · 문서 종류 PowerPoint · 파일 고르기 창 ppt 종류 · 사용 가이드 이미지
+      · [ ] 맥 빌드 서버(smoke X1~X5 · 화면 2장) → 내보내기 → 사용자 맥에서 PowerPoint · Keynote 로 실제 PPT → PDF 확인
 
 ### 다음에 할 수 있는 일
 - [ ] 사용자 맥에서 실제로 써 보기 (끌어 놓기 · 파일 선택 창 · 저장 위치 · HEIC)
@@ -72,10 +73,17 @@ engine/img2pdf.go      사진 → PDF 배치 (용지 photo/a4/letter · 방향 �
 engine/pdfout.go       MSROAD 의 그림 → PDF 쓰기 + 회전(Rot) + 쪽마다 다른 용지 크기(geo)
 engine/outputs.go      저장 위치(beside · downloads · ask) · 같은 이름이면 " (2)" · 최근 작업(recent.json 12개) · Finder 에서 보기
 engine/update.go       자동 업데이트 (MSROAD 와 같음, releases/latest.json, backup.noindex)
+engine/pptx.go         PDF → PPT: /api/toppt/begin · put(그림 + 쪽 크기 pt) · note(노트 글자) · end → pptx 를 직접 씀
+                       슬라이드 크기 = 첫 쪽 크기(1pt = 12700 EMU, 한 변 1~56인치 안으로 비율 그대로), 다른 크기 쪽은 비율 그대로 가운데.
+                       그림은 Store(크기 · CRC 를 머리에 먼저 — 데이터 설명자가 있으면 LibreOffice 등이 못 읽음). 틀은 pptxtpl/(python-pptx MIT)
+engine/topdf.go        PPT → PDF: PowerPoint → Keynote → LibreOffice 순서로(고른 것 먼저, 안 되면 다음), osascript(argv 로 경로).
+                       복사본(이름에 ~pr…)을 늘 같은 폴더 Support/topdf 에서 열고 닫아요(PowerPoint '파일 접근 허용'이 한 번이면 되게,
+                       사용자가 연 같은 이름 문서는 건드리지 않게). 결과 자리를 touch 한 뒤 alias 로 넘김(샌드박스). 뒤에서 한 파일씩, 화면은 status 를 0.6초마다 봄.
+                       시험: PAPERROAD_TEST_OFFICE=none|libreoffice|powerpoint,keynote
 engine/diag.go         /diag 진단 페이지 · requests.log · alive/clean-exit
 engine/ops_test.go     실제 PDF 로 모든 작업 시험 (빌드 서버도 빌드 전에 돌림)
 engine/web/            index.html · css/app.css(토큰 · 라이트/다크) · js/core.js(엔진 요청 · 파일 넣기 · 썸네일 · 알림)
-                       · js/screens.js(화면 6개 + 설정) · js/main.js(누르기 · 끌기 · 단축키 · 시작) · fonts · vendor/pdfjs(4.10.38)
+                       · js/screens.js(화면 6개 + 설정) · js/office.js(PDF ↔ PPT 화면, v1.2) · js/main.js(누르기 · 끌기 · 단축키 · 시작) · fonts · vendor/pdfjs(4.10.38)
 scripts/build-mac.sh   (맥 전용) Go + Swift → 번들 → 아이콘 → codesign --deep -s - → zip 2개
 scripts/smoke-mac.sh   (맥 전용) 켜기 · 자식 관계 · 실제 PDF 작업(HEIC 포함) · 화면 스크린샷 3장 · 다시 열기 · '다음으로 열기' · 고장 복구 · ⌘Q · 종료 · 강제 종료 · 업데이트 재실행
 scripts/ci-mac.sh      빌드 서버 진입점 → ci-results 브랜치에 결과
@@ -104,6 +112,11 @@ HEIC 는 리눅스에 sips 가 없어서 맥 빌드 서버에서만 시험돼요
   첫 화면: 머리 그림(PDF → JPG) + 작업 카드 5개(가로로 넓은 2열) + 6번째 칸 '파일 놓는 곳' + 최근 작업.
   작업 화면: 위 도구 줄(처음으로 · 제목 · 형식 흐름 · 단추) / 가운데 썸네일 / 옆 칸(파일 목록 또는 선택지, 저장 단추는 늘 아래에 보이게) / 아래 줄.
   **단어 단위로만 줄바꿈**(word-break: keep-all, 모든 요소) — 사용자 요청.
+- **PDF ↔ PPT (v1.2, 2026-11-28 확정)**: 첫 화면 6번째 카드 'PDF ↔ PPT 변환'(새 기능 표시), 놓는 곳은 가로로 넓게.
+  PPT 배지 색 #C43E1C(--ppt). PDF → PPT 는 쪽을 그림으로(화질 보통=150dpi JPG · 선명=220dpi PNG(기본) · 아주 선명=300dpi PNG,
+  긴 변 8000px · 4천만 화소까지), 글자는 발표자 노트(기본 켬). PPT → PDF 는 여러 파일 한 번에, 결과 이름 <이름>.pdf.
+  사용자 맥에는 PowerPoint · Keynote 둘 다 있어요. 처음 한 번 '제어 허락'(자동화) · PowerPoint '파일 접근 허용'이 뜰 수 있어요.
+  임시 서명(ad-hoc)이라 업데이트 뒤 '제어 허락'을 다시 물을 수 있어요.
 - '빼기'는 늘 '목록에서 빼기'예요 — 디스크의 원본 파일은 절대 지우지 않아요. 빼면 '되돌리기' 알림을 보여 줘요.
 - '회전 · 삭제'는 합치기 화면과 같은 화면(제목만 다름, 저장 이름 _정리됨). 페이지를 누르면 아래에 회전 · 삭제 단추.
 - '이미지 → PDF'는 첫 화면 카드로 따로 (사용자 요청). '압축 · PDF → 이미지' 화면에는 이미지 → PDF 탭이 없어요.

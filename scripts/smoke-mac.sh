@@ -81,6 +81,31 @@ R=$(post /api/compress/estimate "{\"id\":\"$IMGPDFID\"}"); echo "$R" > "$OUT/com
 check "P6 용량 줄이기 크기 계산" test -n "$(echo "$R" | jget "d['sizes']['mid']")"
 cp "$MERGED" "$OUT/merged.pdf" 2>/dev/null
 
+echo "▶ X. PDF ↔ PPT (v1.2)"
+R=$(post /api/toppt/begin "{\"id\":\"$PDFID\",\"count\":2,\"notes\":true}"); JOB=$(echo "$R" | jget "d['job']")
+putimg() { curl -fs -X POST -H "x-token: $(tok)" -H 'content-type: application/octet-stream' --data-binary @"$ROOT/app/AppIcon.png" "$(API)/api/toppt/put?job=$JOB&p=$1&w=$2&h=$3" >/dev/null; }
+putimg 1 595.28 841.89; putimg 2 841.89 595.28
+post /api/toppt/note "{\"job\":\"$JOB\",\"p\":1,\"text\":\"한글 노트 — 1쪽\"}" >/dev/null
+R=$(post /api/toppt/end "{\"job\":\"$JOB\"}"); echo "$R" > "$OUT/toppt.json"
+PPTX=$(echo "$R" | jget "d['path']")
+check "X1 PDF → PPT 파일 만들기 → $(basename "${PPTX:-없음}")" test -s "$PPTX"
+R=$(post /api/open "{\"paths\":[\"$PPTX\"]}"); echo "$R" > "$OUT/open-pptx.json"
+check "X2 만든 PPT: 슬라이드 2장 · A4 크기 그대로(7560056 EMU)" test "$(echo "$R" | jget "str(d['items'][0]['pages'])+'/'+str(d['items'][0]['slideW'])")" = "2/7560056"
+PPTXID=$(echo "$R" | jget "d['items'][0]['id']")
+rm -f "$OUT"/*.pptx.png
+qlmanage -t -s 600 -o "$OUT" "$PPTX" >/dev/null 2>&1
+check "X3 맥(훑어보기)이 만든 PPT 를 읽고 그림으로 보여 줌" bash -c "ls '$OUT'/*.pptx.png >/dev/null 2>&1"
+curl -fs -H "x-token: $(tok)" "$(API)/api/topdf/apps?fresh=1" > "$OUT/office-apps.json"
+echo "INFO  X4 이 맥의 PPT 프로그램: $(cat "$OUT/office-apps.json")" | tee -a "$RES"
+if grep -q '"ok":true' "$OUT/office-apps.json"; then
+  R=$(post /api/topdf/start "{\"ids\":[\"$PPTXID\"],\"app\":\"powerpoint\"}"); PJOB=$(echo "$R" | jget "d['job']")
+  ST=""
+  for _ in $(seq 1 150); do ST=$(curl -fs -H "x-token: $(tok)" "$(API)/api/topdf/status?job=$PJOB"); echo "$ST" | grep -q '"state":"running"' || break; sleep 1; done
+  echo "$ST" > "$OUT/topdf.json"
+  if echo "$ST" | grep -q '"ok":true'; then pass "X5 PPT → PDF ($(echo "$ST" | jget "d['results'][0]['app']"))"
+  else post /api/topdf/cancel "{\"job\":\"$PJOB\"}" >/dev/null; echo "INFO  X5 PPT → PDF 를 빌드 서버에서 끝내지 못함 (제어 허락 창 등): $ST" | tee -a "$RES"; fi
+fi
+
 echo "▶ S. 앱 화면 (WKWebView 안에서 pdf.js 썸네일)"
 quit_app
 settings light "{\"smoke\":{\"screen\":\"merge\",\"paths\":[\"$MERGED\",\"$T/회의자료.pdf\"]}}"
@@ -95,6 +120,14 @@ quit_app
 settings light "{\"smoke\":{\"screen\":\"split\",\"paths\":[\"$IMGPDF\"]}}"
 launch; sleep 8
 screencapture -x "$OUT/shot-split.png"
+quit_app
+settings light "{\"smoke\":{\"screen\":\"office\",\"paths\":[\"$T/회의자료.pdf\"]}}"
+launch; sleep 8
+screencapture -x "$OUT/shot-office-toppt.png"
+quit_app
+settings dark "{\"smoke\":{\"screen\":\"office\",\"paths\":[\"$PPTX\"]}}"
+launch; sleep 8
+screencapture -x "$OUT/shot-office-topdf-dark.png"
 quit_app
 settings light '{}'
 

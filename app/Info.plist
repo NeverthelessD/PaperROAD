@@ -67,7 +67,24 @@
 				<string>org.webmproject.webp</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PowerPoint</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.openxmlformats.presentationml.presentation</string>
+				<string>org.openxmlformats.presentationml.slideshow</string>
+				<string>com.microsoft.powerpoint.ppt</string>
+			</array>
+		</dict>
 	</array>
+	<!-- PPT → PDF: 이 맥의 PowerPoint · Keynote 에게 바꿔 달라고 부탁할 때 맥이 한 번 물어봐요 -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>PPT를 PDF로 바꿀 때 PowerPoint나 Keynote에게 파일을 열고 PDF로 저장해 달라고 부탁해요. 파일은 이 맥 밖으로 나가지 않아요.</string>
 	<!-- 앱 화면은 이 맥 안(127.0.0.1)의 엔진에서만 불러와요 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

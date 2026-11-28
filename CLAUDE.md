@@ -18,3 +18,5 @@ In tests use `pkill -x`, never `pkill -f paperroad-engine`.
 
 Design was confirmed by the user on 2026-11-08 (Design canvas "PaperROAD 디자인 시안"); colors/fonts/layout are recorded in PROJECT_NOTES.md.
 Text must wrap only between words (`word-break: keep-all` everywhere — user request).
+
+이 앱을 고칠 때는 road-mac-app 스킬을 먼저 읽고 따를 것 (ROAD 앱 공통 규칙).

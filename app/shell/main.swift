@@ -548,6 +548,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: 파일 · 폴더 고르기
 
+    /// PowerPoint 파일 종류 (pptx · ppsx · ppt) — 이 맥이 모르는 종류는 확장자로 찾아요
+    func pptTypes() -> [UTType] {
+        var out: [UTType] = []
+        for id in ["org.openxmlformats.presentationml.presentation", "org.openxmlformats.presentationml.slideshow", "com.microsoft.powerpoint.ppt"] {
+            if let t = UTType(id) { out.append(t) }
+        }
+        for ext in ["pptx", "ppt", "ppsx"] {
+            if let t = UTType(filenameExtension: ext), !out.contains(t) { out.append(t) }
+        }
+        return out
+    }
+
     func pickFiles(_ b: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -560,9 +572,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "image":
             panel.allowedContentTypes = [UTType.image]
             panel.message = "사진(JPG · PNG · HEIC)을 골라 주세요"
+        case "ppt":
+            panel.allowedContentTypes = pptTypes()
+            panel.message = "PPT 파일(pptx · ppt)을 골라 주세요"
         default:
-            panel.allowedContentTypes = [UTType.pdf, UTType.image]
-            panel.message = "PDF나 사진을 골라 주세요"
+            panel.allowedContentTypes = [UTType.pdf, UTType.image] + pptTypes()
+            panel.message = "PDF · 사진 · PPT 파일을 골라 주세요"
         }
         panel.prompt = "넣기"
         showMain()

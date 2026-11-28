@@ -9,7 +9,9 @@ PR.onDrop = (items, target) => {
   if (S.screen === 'home') {
     if (where && PR.TASKS[where]) return PR.go(where, items);
     const pdfs = items.filter((i) => i.kind === 'pdf');
-    if (!pdfs.length) return PR.go('img2pdf', items); // 사진만 → 바로 이미지 → PDF
+    const ppts = items.filter((i) => i.kind === 'ppt');
+    if (ppts.length === items.length) return PR.go('office', items); // PPT 만 → 바로 PPT → PDF
+    if (!pdfs.length && !ppts.length) return PR.go('img2pdf', items); // 사진만 → 바로 이미지 → PDF
     return PR.chooseTask(items);
   }
   addToScreen(items);
@@ -21,13 +23,15 @@ function addToScreen(items) {
     case 'split': PR.setSplitFile(items); PR.render(); break;
     case 'convert': PR.setConvertFile(items); PR.render(); break;
     case 'img2pdf': PR.imgAdd(items); break;
+    case 'office': PR.setOfficeItems(items); PR.render(); break;
     default: PR.chooseTask(items);
   }
 }
 
 async function pickForScreen() {
-  const kind = S.screen === 'img2pdf' ? 'image' : 'pdf';
-  const multiple = S.screen === 'merge' || S.screen === 'img2pdf';
+  const toPdf = S.screen === 'office' && PR.OF.tab === 'topdf';
+  const kind = S.screen === 'img2pdf' ? 'image' : toPdf ? 'ppt' : 'pdf';
+  const multiple = S.screen === 'merge' || S.screen === 'img2pdf' || toPdf;
   const items = await PR.pickFiles(kind, multiple);
   if (items.length) addToScreen(items);
 }
