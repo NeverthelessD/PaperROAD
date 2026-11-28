@@ -25,18 +25,23 @@ PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon). made by. Nevertheless
 - [x] 10. v1.1.0 (사용자 요청): 창이 앞에 있을 때 맨 위를 잡아도 창이 안 옮겨짐 → main.swift DragStrip(맨 위 52pt) · smoke M1(scripts/drag-test.swift)
       · ⌫ 뒤로 가기(ROAD 앱 공통, 고른 페이지 · 사진이 있으면 ⌫ 는 지우기가 먼저, ⌘[ 도 뒤로) → 맥 빌드 서버 통과(M1 창 옮기기 실제 확인) · 내보냄
 
-- [ ] 11. v1.2.0 (사용자 요청 2026-11-28): PDF → PPT · PPT → PDF, 원본 비율 그대로 '깨짐 없이'
+- [x] 11. v1.2.0 (사용자 요청 2026-11-28): PDF → PPT · PPT → PDF, 원본 비율 그대로 '깨짐 없이'
       · [x] 시안: 디자인 캔버스 'v1.2 새 기능' 줄 (첫 화면 카드 6개 + 넓은 놓는 곳 · PDF → PPT · PPT → PDF · 다크/바꾸는 중 · 프로그램 없음 창) → 2026-11-28 "확정"
       · [x] 엔진: pptx.go(+pptxtpl/) · topdf.go · files.go(kind ppt) · go test (LibreOffice 로 다시 바꿔 A4 크기 그대로 확인)
       · [x] 화면: js/office.js · 첫 화면 카드 · 고르는 창 · 끌어 놓기(PPT 만 → 바로 PPT → PDF) · ⌫ 뒤로 · 라이트/다크
       · [x] 리눅스 Playwright: PDF → PPT 저장, PPT 2개 → PDF(LibreOffice), 프로그램 없음 창, 쪽 크기 그대로(16:9 → 960×540pt, 4:3 → 720×540pt)
       · [x] Info.plist: NSAppleEventsUsageDescription · 문서 종류 PowerPoint · 파일 고르기 창 ppt 종류 · 사용 가이드 이미지
-      · [ ] 맥 빌드 서버(smoke X1~X5 · 화면 2장) → 내보내기 → 사용자 맥에서 PowerPoint · Keynote 로 실제 PPT → PDF 확인
+      · [x] 맥 빌드 서버 build=ok · smoke=ok (X1~X3 통과: 만든 pptx 를 맥 '훑어보기'가 읽음 · A4 크기 그대로), 화면 2장이 시안과 같음 → 내보냄
+      · [ ] 사용자 맥에서 PowerPoint · Keynote 로 실제 PPT → PDF 확인 (빌드 서버에는 두 프로그램이 없어서 시험 못 함)
 
 ### 다음에 할 수 있는 일
 - [ ] 사용자 맥에서 실제로 써 보기 (끌어 놓기 · 파일 선택 창 · 저장 위치 · HEIC)
 
 ### 작업 기록
+- 2026-11-28 v1.2.0 — PDF ↔ PPT 변환 (사용자 요청 "원본 비율 그대로 깨짐 없이"). 시안 확정 뒤 제작.
+  PDF → PPT 는 쪽 그림 + 슬라이드 크기 = 쪽 크기로 직접 pptx 를 씀(편집 가능한 글자 대신 모양을 지키는 쪽을 고름, 사용자 확정).
+  PPT → PDF 는 진짜 PPT 프로그램(PowerPoint 먼저, Keynote 다음)에 맡김. 빌드 서버엔 둘 다 없어 실제 변환은 사용자 맥에서 확인 필요.
+  배운 것: zip 에 Store 로 넣을 때 데이터 설명자를 쓰면 LibreOffice 가 'source file could not be loaded' → CreateRaw 로 크기 · CRC 를 먼저.
 - 2026-11-13 v1.1.0 — 사용자 제보: 창이 선택(활성)된 상태에서는 창 위쪽을 잡아 옮길 수 없고, 다른 창을 눌렀다 오면 됨.
   원인: fullSizeContentView + 투명 제목 막대라 WKWebView 가 제목 막대 밑까지 덮음. 활성 창에서는 맥이 그 누름을 WKWebView 에 넘기는데
   WKWebView 는 창 옮기기를 허락하지 않음(비활성일 때 첫 누름은 맥이 '창 앞으로 + 끌기'로 직접 처리해서 됐던 것). DayROAD v1.2.0 과 같은 문제.
