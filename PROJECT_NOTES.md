@@ -25,6 +25,13 @@ PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon). made by. Nevertheless
 - [x] 10. v1.1.0 (사용자 요청): 창이 앞에 있을 때 맨 위를 잡아도 창이 안 옮겨짐 → main.swift DragStrip(맨 위 52pt) · smoke M1(scripts/drag-test.swift)
       · ⌫ 뒤로 가기(ROAD 앱 공통, 고른 페이지 · 사진이 있으면 ⌫ 는 지우기가 먼저, ⌘[ 도 뒤로) → 맥 빌드 서버 통과(M1 창 옮기기 실제 확인) · 내보냄
 
+- [ ] 11. v1.2.0 (사용자 요청 2026-11-28): PDF → PPT · PPT → PDF, 원본 비율 그대로
+      · [x] 시안: 디자인 캔버스에 'v1.2 새 기능' 줄 추가 (첫 화면 카드 6개 + 넓은 놓는 곳 · PDF → PPT · PPT → PDF · 다크/바꾸는 중 · 프로그램 없음 창)
+      · [ ] 사용자 "확정" → 엔진(pptx 쓰기 · PowerPoint/Keynote 자동화) · 화면 · 시험 · 빌드 · 내보내기
+      · 계획: PDF → PPT = pdf.js 로 쪽을 그림으로 그려 슬라이드 크기 = 쪽 크기(1pt = 12700 EMU)인 pptx 를 Go 로 직접 씀.
+        PPT → PDF = 사용자 맥의 PowerPoint(먼저, 글꼴이 가장 정확) → 안 되면 Keynote, osascript. Info.plist 에 NSAppleEventsUsageDescription.
+        사용자 맥에는 PowerPoint · Keynote 둘 다 있음(2026-11-28 확인).
+
 ### 다음에 할 수 있는 일
 - [ ] 사용자 맥에서 실제로 써 보기 (끌어 놓기 · 파일 선택 창 · 저장 위치 · HEIC)
 
