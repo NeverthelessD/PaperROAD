@@ -308,6 +308,25 @@ func TestImagesToPDFAndRender(t *testing.T) {
 		t.Fatalf("photo: %v", res)
 	}
 
+	// 직접 입력 용지 (v1.3): 148 × 210 mm, 방향 자동 → 가로 사진은 가로(210mm = 595pt), 세로로 고정하면 148mm = 420pt
+	res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[0]["id"]}, {"id": items[1]["id"]}},
+		"paper": "custom", "w": 148, "h": 210, "orient": "auto", "margin": "none", "name": "직접"})
+	if res["ok"] != true {
+		t.Fatalf("custom: %v", res)
+	}
+	if got := widths(t, res["path"].(string)); got[0] != 595 || got[1] != 420 {
+		t.Fatalf("직접 입력 용지: %v", got)
+	}
+	res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[0]["id"]}},
+		"paper": "custom", "w": 200, "h": 200, "orient": "portrait", "margin": "narrow", "name": "정사각"})
+	if got := widths(t, res["path"].(string)); res["ok"] != true || got[0] != 567 {
+		t.Fatalf("정사각 용지: %v %v", res, got)
+	}
+	res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[0]["id"]}}, "paper": "custom", "w": 5, "h": 210})
+	if res["ok"] == true || !strings.Contains(res["error"].(string), "20mm") {
+		t.Fatalf("너무 작은 용지를 막아야 해요: %v", res)
+	}
+
 	// PDF → 그림 (화면이 그린 그림을 저장)
 	p := filepath.Join(e.dir, "계약서.pdf")
 	makePDF(t, p, 3, 210, 297, 100, 140)

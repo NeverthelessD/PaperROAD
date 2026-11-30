@@ -3,6 +3,7 @@ package main
 // 이미지 → PDF
 //   용지: photo = 사진 크기 그대로 (사진 비율 그대로, 150dpi 기준 · 긴 변 100~600mm)
 //         a4 · letter = 그 용지 한가운데에 사진을 맞춰 넣어요
+//         custom = 사용자가 적은 가로 × 세로(mm, 한 변 20~1500mm) — 용지처럼 방향을 따라요 (v1.3)
 //   방향: auto = 사진이 가로로 길면 가로 용지 · portrait · landscape
 //   여백: none 0mm · narrow 8mm · normal 18mm
 
@@ -30,7 +31,12 @@ func marginMM(m string) float64 {
 }
 
 // layoutImages turns the photos into page layouts (mm).
-func (a *App) layoutImages(specs []imgSpec, paper, orient, margin string) (*PrintSpec, error) {
+func (a *App) layoutImages(specs []imgSpec, paper, orient, margin string, cw0, ch0 float64) (*PrintSpec, error) {
+	if paper == "custom" {
+		if !(cw0 >= 20 && cw0 <= 1500 && ch0 >= 20 && ch0 <= 1500) {
+			return nil, errors.New("용지 크기는 한 변이 20mm(2cm)에서 1500mm(150cm) 사이여야 해요")
+		}
+	}
 	if len(specs) == 0 {
 		return nil, errors.New("PDF로 만들 사진을 넣어 주세요")
 	}
@@ -80,6 +86,8 @@ func (a *App) layoutImages(specs []imgSpec, paper, orient, margin string) (*Prin
 			pw, ph = 210, 297
 		case "letter":
 			pw, ph = 215.9, 279.4
+		case "custom":
+			pw, ph = math.Min(cw0, ch0), math.Max(cw0, ch0)
 		default: // 사진 크기 그대로
 			const dpi = 150.0
 			w, h := iw/dpi*25.4, ih/dpi*25.4
@@ -92,8 +100,8 @@ func (a *App) layoutImages(specs []imgSpec, paper, orient, margin string) (*Prin
 			}
 			pw, ph = w*scale+2*m, h*scale+2*m
 		}
-		if paper == "a4" || paper == "letter" {
-			if land {
+		if paper == "a4" || paper == "letter" || paper == "custom" {
+			if land && pw != ph {
 				pw, ph = ph, pw
 			}
 		}
@@ -117,13 +125,15 @@ func (a *App) layoutImages(specs []imgSpec, paper, orient, margin string) (*Prin
 	return ps, nil
 }
 
-// POST {items:[{id,r}], paper, orient, margin, name, dir}
+// POST {items:[{id,r}], paper, orient, margin, w, h, name, dir}
 func (a *App) handleImg2PDF(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Items  []imgSpec `json:"items"`
 		Paper  string    `json:"paper"`
 		Orient string    `json:"orient"`
 		Margin string    `json:"margin"`
+		W      float64   `json:"w"` // custom 용지 (mm)
+		H      float64   `json:"h"`
 		Name   string    `json:"name"`
 		Dir    string    `json:"dir"`
 	}
@@ -131,7 +141,7 @@ func (a *App) handleImg2PDF(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, 400, "bad request")
 		return
 	}
-	spec, err := a.layoutImages(in.Items, in.Paper, in.Orient, in.Margin)
+	spec, err := a.layoutImages(in.Items, in.Paper, in.Orient, in.Margin, in.W, in.H)
 	if err != nil {
 		jsonError(w, 400, err.Error())
 		return

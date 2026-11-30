@@ -129,7 +129,12 @@ view.addEventListener('click', async (e) => {
       break;
     }
     case 'photo-remove': PR.imgRemove([b.dataset.k]); break;
-    case 'ip-opt': IP[b.dataset.key] = b.dataset.val; PR.render(); break;
+    case 'ip-opt': IP[b.dataset.key] = b.dataset.val; PR.savePrefs(); PR.render(); break;
+    case 'ip-unit': IP.unit = b.dataset.val; PR.savePrefs(); PR.render(); break;
+    case 'ip-preset': { const q = PR.PAPER_PRESETS[+b.dataset.i]; IP.w = q[1]; IP.h = q[2]; PR.savePrefs(); PR.render(); break; }
+
+    // 그림 크기 (PDF → 이미지 · 분할 JPG)
+    case 'sz-mode': case 'sz-dpi': case 'sz-side': case 'sz-px': PR.onSizeAct(act, b.dataset.val); break;
     case 'ip-save': PR.imgSave(); break;
   }
 });
@@ -143,12 +148,12 @@ view.addEventListener('input', (e) => {
   else if (f === 'ranges') { PR.SP.ranges = v; PR.refreshSplitSummary(); }
   else if (f === 'cv-pages') PR.CV.pages = v;
   else if (f === 'ip-name') PR.IP.name = v;
+  else if (f === 'sz-dpi' || f === 'sz-px') PR.onSizeInput(f, v);
+  else if (f === 'ip-w' || f === 'ip-h') PR.onPaperInput(f, v);
 });
 view.addEventListener('change', (e) => {
   const f = e.target.dataset.field;
-  if (f === 'dpi') PR.SP.dpi = +e.target.value;
-  else if (f === 'cv-ext') PR.CV.ext = e.target.value;
-  else if (f === 'cv-dpi') PR.CV.dpi = +e.target.value;
+  if (f === 'cv-ext') { PR.CV.ext = e.target.value; PR.render(); }
 });
 
 $('#settingsBtn').addEventListener('click', () => PR.openSettings());
@@ -290,11 +295,13 @@ view.addEventListener('dragend', () => {
     Object.assign(S.settings, await PR.api('/api/settings'));
   } catch (e) { PR.toastErr(e); }
   PR.applyTheme();
+  PR.loadPrefs();
   PR.go('home');
   // 맥 빌드 서버의 시험용: settings.json 의 ui.smoke = {screen, paths} 면 그 화면을 파일과 함께 열어요 (사용자는 쓰지 않아요)
   const smoke = S.settings.ui && S.settings.ui.smoke;
   if (smoke && smoke.screen && Array.isArray(smoke.paths)) {
     const items = await PR.openPaths(smoke.paths);
+    if (smoke.tab) PR.CV.tab = smoke.tab;
     PR.go(smoke.screen, items);
   }
   PR.loadRecent();

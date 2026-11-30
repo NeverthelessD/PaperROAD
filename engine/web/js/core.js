@@ -446,15 +446,49 @@ function drawRotated(img, r, maxPx) {
   return c;
 }
 
-// PDF 한 쪽을 그림 파일로 (JPG · PNG) — dpi 150 = 보통, 300 = 선명
-async function renderPage(id, p, dpi, type) {
+// PDF 한 쪽을 그림 파일로 (JPG · PNG)
+// 그림 크기 (v1.3): size = 숫자(DPI) 또는 {mode: 'dpi', dpi} · {mode: 'px', side: 'width'|'height'|'long', px}
+// 맥 WKWebView 그림판 한도 안에서: 긴 변 8000px · 4천만 화소까지 (넘으면 비율 그대로 줄여요)
+const IMG_MAXSIDE = 8000, IMG_MAXAREA = 40e6;
+function outSize(wPt, hPt, size) {
+  const sz = typeof size === 'number' ? { mode: 'dpi', dpi: size } : (size || { mode: 'dpi', dpi: 150 });
+  let scale;
+  if (sz.mode === 'px') {
+    const base = sz.side === 'width' ? wPt : sz.side === 'height' ? hPt : Math.max(wPt, hPt);
+    scale = sz.px / base;
+  } else scale = sz.dpi / 72;
+  let clamped = false;
+  if (Math.max(wPt, hPt) * scale > IMG_MAXSIDE) { scale = IMG_MAXSIDE / Math.max(wPt, hPt); clamped = true; }
+  if (wPt * hPt * scale * scale > IMG_MAXAREA) { scale = Math.sqrt(IMG_MAXAREA / (wPt * hPt)); clamped = true; }
+  return { scale, w: Math.max(1, Math.round(wPt * scale)), h: Math.max(1, Math.round(hPt * scale)), clamped };
+}
+
+// 쪽 크기(pt, 쪽 회전 반영) — 미리 보기 계산용, 파일마다 기억
+const pageBoxes = new Map();
+async function pageBox(id, p = 1) {
+  const key = id + ':' + p;
+  if (!pageBoxes.has(key)) {
+    const page = await (await pdfDoc(id)).getPage(p);
+    const vp = page.getViewport({ scale: 1, rotation: (page.rotate || 0) % 360 });
+    pageBoxes.set(key, { w: vp.width, h: vp.height });
+  }
+  return pageBoxes.get(key);
+}
+
+// 흔한 용지 이름 (방향 상관없이, ±3pt)
+function paperName(wPt, hPt) {
+  const a = Math.min(wPt, hPt), b = Math.max(wPt, hPt);
+  const list = [['A4', 595, 842], ['레터', 612, 792], ['A3', 842, 1191], ['A5', 420, 595], ['B5', 499, 709], ['리걸', 612, 1008], ['16:9 슬라이드', 540, 960], ['4:3 슬라이드', 540, 720]];
+  for (const [n, x, y] of list) if (Math.abs(a - x) <= 3 && Math.abs(b - y) <= 3) return n;
+  return '';
+}
+
+async function renderPage(id, p, size, type) {
   const doc = await pdfDoc(id);
   const page = await doc.getPage(p);
   const rot = (page.rotate || 0) % 360;
-  let scale = dpi / 72;
-  const vp1 = page.getViewport({ scale, rotation: rot });
-  const MAXSIDE = 6000;
-  if (Math.max(vp1.width, vp1.height) > MAXSIDE) scale *= MAXSIDE / Math.max(vp1.width, vp1.height);
+  const vp1 = page.getViewport({ scale: 1, rotation: rot });
+  const { scale } = outSize(vp1.width, vp1.height, size);
   const vp = page.getViewport({ scale, rotation: rot });
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(vp.width);
@@ -470,7 +504,7 @@ async function renderPage(id, p, dpi, type) {
 }
 
 // 페이지를 그림으로 바꿔 저장 (분할 화면의 JPG · 변환 화면의 PDF → 이미지)
-async function exportImages(item, pages, { ext = 'jpg', dpi = 150, task = 'toimg' } = {}) {
+async function exportImages(item, pages, { ext = 'jpg', size = 150, task = 'toimg' } = {}) {
   const dir = await askDir(item);
   if (dir === null) return;
   const b = busy(`${pages.length}쪽을 ${ext.toUpperCase()}로 바꾸는 중…`);
@@ -481,7 +515,7 @@ async function exportImages(item, pages, { ext = 'jpg', dpi = 150, task = 'toimg
     for (let i = 0; i < pages.length; i++) {
       if (canceled) break;
       b.set(`${pages[i]}쪽을 바꾸는 중… (${i + 1}/${pages.length})`, i / pages.length);
-      const blob = await renderPage(item.id, pages[i], dpi, ext);
+      const blob = await renderPage(item.id, pages[i], size, ext);
       await api(`/api/images/put?job=${job}&p=${pages[i]}`, blob);
     }
     if (canceled) {
@@ -500,4 +534,4 @@ async function exportImages(item, pages, { ext = 'jpg', dpi = 150, task = 'toimg
 }
 
 Object.assign(PR, { api, esc, $, $$, toast, toastErr, busy, modal, savedToast, reveal, pickFiles, openPaths, uploadFiles, askDir,
-  thumb, thumbImg, observeThumbs, pdfDoc, exportImages, fmtSize, ago, fileColor, fmt, logClient, bridge });
+  thumb, thumbImg, observeThumbs, pdfDoc, exportImages, outSize, pageBox, paperName, fmtSize, ago, fileColor, fmt, logClient, bridge });

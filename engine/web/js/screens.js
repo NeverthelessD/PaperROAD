@@ -47,9 +47,11 @@ const newKey = () => 'k' + (++keyCounter);
 // ---------------------------------------------------------------- 상태 (화면마다)
 
 const M = { mode: 'merge', files: [], pages: [], sel: new Set(), anchor: null, undo: [] };
-const SP = { id: null, sel: new Set(), mode: 'pick', scope: 'picked', every: 2, ranges: '', dpi: 150 };
-const CV = { tab: 'compress', id: null, level: 'mid', est: null, ext: 'jpg', dpi: 150, pages: '' };
-const IP = { items: [], sel: null, paper: 'photo', orient: 'auto', margin: 'none', name: '사진모음' };
+const SP = { id: null, sel: new Set(), mode: 'pick', scope: 'picked', every: 2, ranges: '' };
+const CV = { tab: 'compress', id: null, level: 'mid', est: null, ext: 'jpg', pages: '' };
+const IP = { items: [], sel: null, paper: 'photo', orient: 'auto', margin: 'none', name: '사진모음', unit: 'mm', w: 148, h: 210 };
+// PDF → 그림 크기 (v1.3) — 'PDF → 이미지'와 분할의 'JPG 저장'이 함께 써요. 지난번 고른 것을 기억해요(settings.ui)
+const SZ = { mode: 'dpi', dpi: 150, side: 'long', px: 1920 };
 
 // ---------------------------------------------------------------- 화면 바꾸기
 
@@ -450,7 +452,7 @@ function renderSplit() {
         <button type="button" role="radio" aria-checked="${SP.scope === 'all'}" data-act="split-scope" data-scope="all">전체 페이지</button>
         <button type="button" role="radio" aria-checked="${SP.scope === 'picked'}" data-act="split-scope" data-scope="picked">고른 페이지만</button>
       </div>
-      <label class="inline-field">화질<select class="select" data-field="dpi" style="height: 40px"><option value="150"${SP.dpi == 150 ? ' selected' : ''}>보통 (화면용)</option><option value="300"${SP.dpi == 300 ? ' selected' : ''}>선명 (인쇄용)</option></select></label>
+      ${sizeControl('narrow', it)}
       <span style="font-size: 12px; color: var(--muted)">파일 이름: ${esc(it.base)}_1쪽.jpg, ${esc(it.base)}_2쪽.jpg …</span>
     </div>`;
   const s = splitSummary();
@@ -490,7 +492,9 @@ async function splitSave() {
   if (SP.mode === 'jpg') {
     const pages = SP.scope === 'all' ? Array.from({ length: it.pages }, (_, i) => i + 1) : [...SP.sel].sort((a, b) => a - b);
     if (!pages.length) return toast('JPG로 바꿀 페이지를 골라 주세요', { error: true });
-    return exportImages(it, pages, { ext: 'jpg', dpi: +SP.dpi, task: 'jpg' });
+    const size = sizeSpec();
+    if (!size) return;
+    return exportImages(it, pages, { ext: 'jpg', size, task: 'jpg' });
   }
   const dir = await askDir(it);
   if (dir === null) return;
@@ -499,6 +503,114 @@ async function splitSave() {
     const r = await api('/api/split', { id: it.id, mode: SP.mode, pages: [...SP.sel], every: parseInt(SP.every, 10) || 0, ranges: SP.ranges, dir });
     savedToast(r);
   } catch (e) { toastErr(e); } finally { b.done(); }
+}
+
+// ---------------------------------------------------------------- 그림 크기 (v1.3, 'PDF → 이미지' · 분할 'JPG 저장')
+
+const DPI_PRESETS = [[72, '화면 · 작게'], [150, '보통'], [300, '선명 · 인쇄'], [600, '아주 선명']];
+const PX_PRESETS = [[1080, '1080'], [1920, '1920 (FHD)'], [2560, '2560'], [3840, '3840 (4K)']];
+const DPI_MIN = 50, DPI_MAX = 1200, PX_MIN = 100, PX_MAX = 8000;
+
+let prefTimer = 0;
+function savePrefs() {
+  clearTimeout(prefTimer);
+  prefTimer = setTimeout(() => {
+    const ui = { imgSize: { mode: SZ.mode, dpi: SZ.dpi, side: SZ.side, px: SZ.px },
+      paper: { paper: IP.paper, unit: IP.unit, w: IP.w, h: IP.h, orient: IP.orient, margin: IP.margin } };
+    api('/api/settings', { ui }).then((r) => { S.settings.ui = r.ui; }).catch(() => {});
+  }, 400);
+}
+function loadPrefs() {
+  const ui = S.settings.ui || {};
+  const a = ui.imgSize || {}, b = ui.paper || {};
+  if (a.mode === 'dpi' || a.mode === 'px') SZ.mode = a.mode;
+  if (a.dpi >= DPI_MIN && a.dpi <= DPI_MAX) SZ.dpi = Math.round(a.dpi);
+  if (['width', 'height', 'long'].includes(a.side)) SZ.side = a.side;
+  if (a.px >= PX_MIN && a.px <= PX_MAX) SZ.px = Math.round(a.px);
+  if (['photo', 'a4', 'letter', 'custom'].includes(b.paper)) IP.paper = b.paper;
+  if (['mm', 'cm', 'inch'].includes(b.unit)) IP.unit = b.unit;
+  if (b.w >= 20 && b.w <= 1500 && b.h >= 20 && b.h <= 1500) { IP.w = b.w; IP.h = b.h; }
+  if (['auto', 'portrait', 'landscape'].includes(b.orient)) IP.orient = b.orient;
+  if (['none', 'narrow', 'normal'].includes(b.margin)) IP.margin = b.margin;
+}
+
+// 지금 고른 크기 → 그릴 때 쓰는 값. 칸에 잘못된 숫자가 있으면 알려 주고 null
+function sizeSpec() {
+  if (SZ.mode === 'px') {
+    if (!(SZ.px >= PX_MIN && SZ.px <= PX_MAX)) { toast(`픽셀 수는 ${PX_MIN}에서 ${PX_MAX} 사이로 적어 주세요`, { error: true }); return null; }
+    return { mode: 'px', side: SZ.side, px: SZ.px };
+  }
+  if (!(SZ.dpi >= DPI_MIN && SZ.dpi <= DPI_MAX)) { toast(`DPI는 ${DPI_MIN}에서 ${DPI_MAX} 사이로 적어 주세요`, { error: true }); return null; }
+  return { mode: 'dpi', dpi: SZ.dpi };
+}
+
+function sizeControl(kind, it) {
+  const seg = (act, val, label, on) => `<button type="button" role="radio" aria-checked="${on}" data-act="${act}" data-val="${val}">${label}</button>`;
+  const dpiIn = DPI_PRESETS.some(([v]) => v === SZ.dpi) ? '' : SZ.dpi;
+  const body = SZ.mode === 'dpi'
+    ? `<div class="sz-presets" role="radiogroup" aria-label="화질">${DPI_PRESETS.map(([v, l]) => `<button type="button" class="sz-preset" role="radio" aria-checked="${SZ.dpi === v}" data-act="sz-dpi" data-val="${v}"><b>${v}<small>DPI</small></b><span>${l}</span></button>`).join('')}</div>
+       <label class="sz-inline">직접 입력<span class="unit-input"><input type="text" inputmode="numeric" data-field="sz-dpi" value="${dpiIn}" placeholder="${SZ.dpi}" aria-label="DPI 직접 입력" spellcheck="false" autocomplete="off"><span>DPI</span></span><span class="sz-range">(${DPI_MIN} ~ ${DPI_MAX})</span></label>`
+    : `<div class="sz-pxrow">
+         <div class="seg sm" role="radiogroup" aria-label="기준">${seg('sz-side', 'width', '가로', SZ.side === 'width')}${seg('sz-side', 'height', '세로', SZ.side === 'height')}${seg('sz-side', 'long', '긴 변', SZ.side === 'long')}</div>
+         <span class="unit-input big"><input type="text" inputmode="numeric" data-field="sz-px" value="${SZ.px}" aria-label="픽셀 수" spellcheck="false" autocomplete="off"><span>px</span></span>
+       </div>
+       <div class="sz-chips"><span>자주 쓰는 크기</span>${PX_PRESETS.map(([v, l]) => `<button type="button" class="pchip" aria-pressed="${SZ.px === v}" data-act="sz-px" data-val="${v}">${l}</button>`).join('')}</div>
+       <p class="hint">비율은 그대로 두고, 나머지 한 변은 알아서 맞춰요.</p>`;
+  const head = `<div class="sz-head"><h2>이미지 크기</h2>${kind === 'wide' ? '<span>지난번에 고른 대로 기억해요</span>' : ''}</div>
+    <div class="seg" role="radiogroup" aria-label="크기 정하는 법">${seg('sz-mode', 'dpi', kind === 'wide' ? '화질(DPI)로 정하기' : '화질(DPI)로', SZ.mode === 'dpi')}${seg('sz-mode', 'px', kind === 'wide' ? '픽셀로 정하기' : '픽셀로', SZ.mode === 'px')}</div>`;
+  const out = kind === 'wide'
+    ? `<div class="sz-out"><span class="sz-cap">1쪽 기준 결과</span><span class="sz-page-wrap"><span class="sz-page" data-sz="page"></span></span><b data-sz="wh">…</b><span class="sz-note" data-sz="note"></span></div>`
+    : `<p class="sz-line"><span>1쪽 기준</span> <b data-sz="wh">…</b> <span class="sz-note" data-sz="note"></span></p>`;
+  queueMicrotask(() => refreshSize(it));
+  return kind === 'wide'
+    ? `<div class="sz wide" data-sz-id="${it.id}"><div class="sz-main">${head}${body}</div>${out}</div>`
+    : `<div class="sz narrow" data-sz-id="${it.id}">${head}${body}${out}</div>`;
+}
+
+// 숫자 칸에 적는 동안에는 화면을 다시 그리지 않고 결과 크기 · 고른 단추만 고쳐요 (커서가 튀지 않게)
+async function refreshSize(it) {
+  const box = $('.sz');
+  if (!box || !it) return;
+  for (const b of $$('[data-act="sz-dpi"]', box)) b.setAttribute('aria-checked', String(SZ.mode === 'dpi' && +b.dataset.val === SZ.dpi));
+  for (const b of $$('[data-act="sz-px"]', box)) b.setAttribute('aria-pressed', String(+b.dataset.val === SZ.px));
+  const wh = $('[data-sz="wh"]', box), note = $('[data-sz="note"]', box), page = $('[data-sz="page"]', box);
+  let pb;
+  try { pb = await pageBox(it.id, 1); } catch { return; }
+  if (!wh.isConnected) return;
+  const bad = SZ.mode === 'px' ? !(SZ.px >= PX_MIN && SZ.px <= PX_MAX) : !(SZ.dpi >= DPI_MIN && SZ.dpi <= DPI_MAX);
+  const name = paperName(pb.w, pb.h);
+  if (page) {
+    const k = Math.min(84 / pb.w, 119 / pb.h);
+    page.style.width = Math.round(pb.w * k) + 'px';
+    page.style.height = Math.round(pb.h * k) + 'px';
+  }
+  box.classList.toggle('bad', bad);
+  if (bad) {
+    wh.textContent = '—';
+    note.textContent = SZ.mode === 'px' ? `${PX_MIN} ~ ${PX_MAX} px 사이로 적어 주세요` : `${DPI_MIN} ~ ${DPI_MAX} DPI 사이로 적어 주세요`;
+    return;
+  }
+  const o = outSize(pb.w, pb.h, SZ.mode === 'px' ? { mode: 'px', side: SZ.side, px: SZ.px } : { mode: 'dpi', dpi: SZ.dpi });
+  const n = (x) => x.toLocaleString('en-US');
+  wh.innerHTML = `${n(o.w)} × ${n(o.h)} <small>px</small>`;
+  note.textContent = o.clamped ? `너무 커서 긴 변 ${n(IMG_MAXSIDE)}px 안으로 줄여요`
+    : `${name ? name + ' 쪽' : '1쪽'} · ${SZ.mode === 'dpi' ? SZ.dpi + ' DPI' : '비율 그대로'}`;
+}
+
+function onSizeAct(act, val) {
+  if (act === 'sz-mode') SZ.mode = val;
+  else if (act === 'sz-dpi') SZ.dpi = SZ.lastPreset = +val;
+  else if (act === 'sz-side') SZ.side = val;
+  else if (act === 'sz-px') SZ.px = +val;
+  savePrefs();
+  render();
+}
+function onSizeInput(field, v) {
+  const num = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+  if (field === 'sz-dpi') SZ.dpi = Number.isFinite(num) ? num : (v.trim() === '' ? (SZ.lastPreset || 150) : NaN);
+  else SZ.px = Number.isFinite(num) ? num : NaN;
+  savePrefs();
+  refreshSize(S.files[S.screen === 'split' ? SP.id : CV.id]);
 }
 
 // ---------------------------------------------------------------- 압축 · PDF → 이미지
@@ -592,13 +704,13 @@ function renderConvert() {
   } else {
     body = `${filebar}
       <div class="card-box">
-        <p style="margin: 0; font-size: 14px; color: var(--muted)">${esc(it.name)} · ${it.pages}쪽을 한 쪽씩 이미지 파일로 저장해요.</p>
         <div class="row3">
           <label class="field">이미지 형식<select class="select" data-field="cv-ext"><option value="png"${CV.ext === 'png' ? ' selected' : ''}>PNG (선명하게)</option><option value="jpg"${CV.ext === 'jpg' ? ' selected' : ''}>JPG (가볍게)</option></select></label>
-          <label class="field">화질<select class="select" data-field="cv-dpi"><option value="150"${CV.dpi == 150 ? ' selected' : ''}>보통 (화면용)</option><option value="300"${CV.dpi == 300 ? ' selected' : ''}>선명 (인쇄용)</option></select></label>
           <label class="field">페이지<input class="input" type="text" placeholder="비워 두면 전체" value="${esc(CV.pages)}" data-field="cv-pages" spellcheck="false" autocomplete="off"></label>
         </div>
-        <div class="right"><button type="button" class="btn primary big" data-act="cv-toimg">이미지로 저장</button></div>
+        <div class="divider"></div>
+        ${sizeControl('wide', it)}
+        <div class="right" style="align-items: center; gap: 16px"><span style="font-size: 13px; color: var(--muted)">${it.pages}쪽 · ${CV.ext.toUpperCase()}</span><button type="button" class="btn primary big" data-act="cv-toimg">이미지로 저장</button></div>
       </div>`;
   }
   return `${toolbar(t.title, '', tabs)}
@@ -621,7 +733,9 @@ async function toImages() {
   const it = S.files[CV.id];
   let pages;
   try { pages = parsePageList(CV.pages, it.pages); } catch (e) { return toastErr(e); }
-  return exportImages(it, pages, { ext: CV.ext, dpi: +CV.dpi, task: 'toimg' });
+  const size = sizeSpec();
+  if (!size) return;
+  return exportImages(it, pages, { ext: CV.ext, size, task: 'toimg' });
 }
 
 // ---------------------------------------------------------------- 이미지 → PDF
@@ -671,14 +785,14 @@ function renderImg() {
         : `<span class="cap" style="font-size: 13px; color: var(--ink)">${esc(it.name)}</span>`}
     </div>`;
   }).join('');
-  const groups = [
-    { label: '용지 크기', key: 'paper', opts: [['photo', '사진 크기'], ['a4', 'A4'], ['letter', '레터']] },
-    { label: '방향', key: 'orient', opts: [['auto', '자동'], ['portrait', '세로'], ['landscape', '가로']] },
-    { label: '여백', key: 'margin', opts: [['none', '없음'], ['narrow', '좁게'], ['normal', '보통']] },
-  ].map((g) => `<div style="display: flex; flex-direction: column; gap: 8px">
+  const segGroup = (g) => `<div style="display: flex; flex-direction: column; gap: 8px">
       <span style="font-size: 13px; color: var(--muted)">${g.label}</span>
       <div class="seg" role="radiogroup" aria-label="${g.label}">${g.opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${IP[g.key] === v}" data-act="ip-opt" data-key="${g.key}" data-val="${v}">${l}</button>`).join('')}</div>
-    </div>`).join('');
+    </div>`;
+  const groups = segGroup({ label: '용지 크기', key: 'paper', opts: [['photo', '사진 크기'], ['a4', 'A4'], ['letter', '레터'], ['custom', '직접 입력']] })
+    + (IP.paper === 'custom' ? paperBox() : '')
+    + segGroup({ label: '방향', key: 'orient', opts: [['auto', '자동'], ['portrait', '세로'], ['landscape', '가로']] })
+    + segGroup({ label: '여백', key: 'margin', opts: [['none', '없음'], ['narrow', '좁게'], ['normal', '보통']] });
   return `${toolbar(t.title, flow, right)}
     <div class="workarea">
       <section class="main-pane" data-drop="here">
@@ -692,7 +806,7 @@ function renderImg() {
         ${groups}
         <label class="field">파일 이름<input class="input" type="text" value="${esc(IP.name)}" data-field="ip-name" spellcheck="false" autocomplete="off"></label>
         <div class="cta">
-          <p>사진 ${IP.items.length}장 → PDF 1개 (${IP.items.length}쪽)</p>
+          <p id="ipSummary">${esc(ipSummary())}</p>
           <button type="button" class="btn primary big" data-act="ip-save">PDF로 만들기</button>
         </div>
       </aside>
@@ -700,14 +814,63 @@ function renderImg() {
     ${footer('원본 사진은 그대로 두고 새 PDF로 저장해요')}`;
 }
 
+// 용지 크기 '직접 입력' (v1.3) — 값은 늘 mm 로 두고, 보이는 단위만 바꿔요
+const UNIT_MM = { mm: 1, cm: 10, inch: 25.4 };
+const UNIT_LABEL = { mm: 'mm', cm: 'cm', inch: '인치' };
+const PAPER_PRESETS = [['A3', 297, 420], ['A5', 148, 210], ['B5', 182, 257], ['엽서', 100, 148], ['정사각 20cm', 200, 200]];
+function lenText(mm) {
+  if (!Number.isFinite(mm)) return '';
+  const v = mm / UNIT_MM[IP.unit];
+  return IP.unit === 'mm' ? String(Math.round(v * 10) / 10) : String(Math.round(v * 100) / 100);
+}
+const fmtLen = (mm) => `${lenText(mm)}${IP.unit === 'inch' ? '인치' : IP.unit}`;
+const paperOK = () => IP.w >= 19.95 && IP.w <= 1500.05 && IP.h >= 19.95 && IP.h <= 1500.05;
+function paperBox() {
+  const on = (p) => Math.abs(IP.w - p[1]) < 0.5 && Math.abs(IP.h - p[2]) < 0.5;
+  return `<div class="paperbox">
+    <div class="pb-head"><span>크기 직접 입력</span><div class="seg xs" role="radiogroup" aria-label="단위">${['mm', 'cm', 'inch'].map((u) => `<button type="button" role="radio" aria-checked="${IP.unit === u}" data-act="ip-unit" data-val="${u}">${UNIT_LABEL[u]}</button>`).join('')}</div></div>
+    <div class="pb-row">
+      <label class="pb-f">가로<span class="unit-input"><input type="text" inputmode="decimal" data-field="ip-w" value="${lenText(IP.w)}" spellcheck="false" autocomplete="off"><span>${UNIT_LABEL[IP.unit]}</span></span></label>
+      <span class="pb-x" aria-hidden="true">×</span>
+      <label class="pb-f">세로<span class="unit-input"><input type="text" inputmode="decimal" data-field="ip-h" value="${lenText(IP.h)}" spellcheck="false" autocomplete="off"><span>${UNIT_LABEL[IP.unit]}</span></span></label>
+    </div>
+    <div class="sz-chips">${PAPER_PRESETS.map((p, i) => `<button type="button" class="pchip" aria-pressed="${on(p)}" data-act="ip-preset" data-i="${i}">${p[0]}</button>`).join('')}</div>
+    <p class="hint" id="paperHint">사진은 비율 그대로, 이 크기 안에 맞춰 넣어요. 방향이 '가로'면 가로 · 세로를 바꿔요.</p>
+  </div>`;
+}
+function ipSummary() {
+  const n = IP.items.length;
+  const paper = IP.paper === 'custom' ? (paperOK() ? `${lenText(IP.w)} × ${lenText(IP.h)} ${UNIT_LABEL[IP.unit]}` : '용지 크기를 확인해 주세요')
+    : { photo: '사진 크기', a4: 'A4', letter: '레터' }[IP.paper];
+  return `사진 ${n}장 → PDF 1개 (${n}쪽) · ${paper}`;
+}
+function onPaperInput(field, v) {
+  const num = parseFloat(String(v).replace(',', '.'));
+  const mm = Number.isFinite(num) ? num * UNIT_MM[IP.unit] : NaN;
+  if (field === 'ip-w') IP.w = mm; else IP.h = mm;
+  const p = $('#ipSummary');
+  if (p) p.textContent = ipSummary();
+  for (const b of $$('[data-act="ip-preset"]')) {
+    const q = PAPER_PRESETS[+b.dataset.i];
+    b.setAttribute('aria-pressed', String(Math.abs(IP.w - q[1]) < 0.5 && Math.abs(IP.h - q[2]) < 0.5));
+  }
+  const hint = $('#paperHint');
+  if (hint) {
+    hint.classList.toggle('bad', !paperOK());
+    hint.textContent = paperOK() ? "사진은 비율 그대로, 이 크기 안에 맞춰 넣어요. 방향이 '가로'면 가로 · 세로를 바꿔요." : `한 변은 ${fmtLen(20)}에서 ${fmtLen(1500)} 사이로 적어 주세요.`;
+  }
+  if (paperOK()) savePrefs();
+}
+
 async function imgSave() {
   if (!IP.items.length) return;
+  if (IP.paper === 'custom' && !paperOK()) return toast(`용지 크기는 한 변이 ${fmtLen(20)}에서 ${fmtLen(1500)} 사이로 적어 주세요`, { error: true });
   const first = S.files[IP.items[0].id];
   const dir = await askDir(first);
   if (dir === null) return;
   const b = busy('PDF를 만드는 중…');
   try {
-    const r = await api('/api/img2pdf', { items: IP.items.map(({ id, r }) => ({ id, r })), paper: IP.paper, orient: IP.orient, margin: IP.margin, name: IP.name, dir });
+    const r = await api('/api/img2pdf', { items: IP.items.map(({ id, r }) => ({ id, r })), paper: IP.paper, orient: IP.orient, margin: IP.margin, w: IP.w, h: IP.h, name: IP.name, dir });
     savedToast(r);
   } catch (e) { toastErr(e); } finally { b.done(); }
 }
@@ -895,5 +1058,5 @@ function clearAll() {
   else if (S.screen === 'office') PR.officeClear();
 }
 
-Object.assign(PR, { unloadCurrent, imgRemove, clearAll, M, SP, CV, IP, mergeAdd, mergeUndo, mergeRotate, mergeDelete, mergeRemoveFile, mergeMoveFile, mergeMovePages, mergeSave,
+Object.assign(PR, { PAPER_PRESETS, SZ, loadPrefs, savePrefs, onSizeAct, onSizeInput, onPaperInput, unloadCurrent, imgRemove, clearAll, M, SP, CV, IP, mergeAdd, mergeUndo, mergeRotate, mergeDelete, mergeRemoveFile, mergeMoveFile, mergeMovePages, mergeSave,
   splitSave, refreshSplitSummary, setSplitFile, setConvertFile, compressSave, toImages, imgAdd, imgMove, imgSave, chooseTask, TASKS, loadEstimate, installUpdate, restartApp });
