@@ -787,9 +787,9 @@ function renderImg() {
   }).join('');
   const segGroup = (g) => `<div style="display: flex; flex-direction: column; gap: 8px">
       <span style="font-size: 13px; color: var(--muted)">${g.label}</span>
-      <div class="seg" role="radiogroup" aria-label="${g.label}">${g.opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${IP[g.key] === v}" data-act="ip-opt" data-key="${g.key}" data-val="${v}">${l}</button>`).join('')}</div>
+      <div class="seg${g.tight ? ' tight' : ''}" role="radiogroup" aria-label="${g.label}">${g.opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${IP[g.key] === v}" data-act="ip-opt" data-key="${g.key}" data-val="${v}">${l}</button>`).join('')}</div>
     </div>`;
-  const groups = segGroup({ label: '용지 크기', key: 'paper', opts: [['photo', '사진 크기'], ['a4', 'A4'], ['letter', '레터'], ['custom', '직접 입력']] })
+  const groups = segGroup({ label: '용지 크기', key: 'paper', tight: true, opts: [['photo', '사진 크기'], ['a4', 'A4'], ['letter', '레터'], ['custom', '직접 입력']] })
     + (IP.paper === 'custom' ? paperBox() : '')
     + segGroup({ label: '방향', key: 'orient', opts: [['auto', '자동'], ['portrait', '세로'], ['landscape', '가로']] })
     + segGroup({ label: '여백', key: 'margin', opts: [['none', '없음'], ['narrow', '좁게'], ['normal', '보통']] });
@@ -840,9 +840,9 @@ function paperBox() {
 }
 function ipSummary() {
   const n = IP.items.length;
-  const paper = IP.paper === 'custom' ? (paperOK() ? `${lenText(IP.w)} × ${lenText(IP.h)} ${UNIT_LABEL[IP.unit]}` : '용지 크기를 확인해 주세요')
+  const paper = IP.paper === 'custom' ? (paperOK() ? `${lenText(IP.w)}\u00a0×\u00a0${lenText(IP.h)}\u00a0${UNIT_LABEL[IP.unit]}` : '용지 크기를 확인해 주세요')
     : { photo: '사진 크기', a4: 'A4', letter: '레터' }[IP.paper];
-  return `사진 ${n}장 → PDF 1개 (${n}쪽) · ${paper}`;
+  return `사진 ${n}장 → PDF 1개 (${n}쪽) ·\u00a0${paper}`;
 }
 function onPaperInput(field, v) {
   const num = parseFloat(String(v).replace(',', '.'));

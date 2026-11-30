@@ -413,3 +413,5 @@ a.btn { text-decoration: none; }
 .pb-f input { flex: 1; width: 100%; font-size: 15px; font-weight: 600; }
 .pb-x { height: 40px; display: flex; align-items: center; color: var(--muted); }
 .sz.narrow .sz-chips > span { flex-basis: 100%; }
+.seg.tight { gap: 2px; }
+.seg.tight button { padding: 0 4px; min-width: 0; }
