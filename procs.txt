@@ -1,0 +1,5 @@
+--- A 실행 중
+ 3227     1 S    /Applications/PaperROAD.app/Contents/MacOS/PaperROAD
+ 3233  3227 S    /Users/runner/Library/Application Support/PaperROAD/bin/paperroad-engine
+ 3235  3233 S    /Users/runner/Library/Application Support/PaperROAD/bin/paperroad-engine
+--- D 종료 뒤
