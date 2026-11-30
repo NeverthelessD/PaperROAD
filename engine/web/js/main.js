@@ -129,12 +129,14 @@ view.addEventListener('click', async (e) => {
       break;
     }
     case 'photo-remove': PR.imgRemove([b.dataset.k]); break;
-    case 'ip-opt': IP[b.dataset.key] = b.dataset.val; PR.savePrefs(); PR.render(); break;
+    case 'ip-opt': IP[b.dataset.key] = b.dataset.key === 'perPage' ? +b.dataset.val : b.dataset.val; PR.savePrefs(); PR.render(); break;
+    case 'ip-lock': IP.lock = !IP.lock; if (IP.lock && IP.w > 0 && IP.h > 0) IP.ratio = IP.w / IP.h; PR.savePrefs(); PR.render(); break;
+    case 'ipv-go': PR.ipvGo(+b.dataset.d); break;
     case 'ip-unit': IP.unit = b.dataset.val; PR.savePrefs(); PR.render(); break;
-    case 'ip-preset': { const q = PR.PAPER_PRESETS[+b.dataset.i]; IP.w = q[1]; IP.h = q[2]; PR.savePrefs(); PR.render(); break; }
+    case 'ip-preset': { const q = PR.PAPER_PRESETS[+b.dataset.i]; IP.w = q[1]; IP.h = q[2]; IP.ratio = q[1] / q[2]; PR.savePrefs(); PR.render(); break; }
 
     // 그림 크기 (PDF → 이미지 · 분할 JPG)
-    case 'sz-mode': case 'sz-dpi': case 'sz-side': case 'sz-px': PR.onSizeAct(act, b.dataset.val); break;
+    case 'sz-mode': case 'sz-dpi': case 'sz-px': case 'sz-pair': case 'sz-fit': case 'sz-lock': PR.onSizeAct(act, b.dataset.val); break;
     case 'ip-save': PR.imgSave(); break;
   }
 });
@@ -148,7 +150,7 @@ view.addEventListener('input', (e) => {
   else if (f === 'ranges') { PR.SP.ranges = v; PR.refreshSplitSummary(); }
   else if (f === 'cv-pages') PR.CV.pages = v;
   else if (f === 'ip-name') PR.IP.name = v;
-  else if (f === 'sz-dpi' || f === 'sz-px') PR.onSizeInput(f, v);
+  else if (f === 'sz-dpi' || f === 'sz-w' || f === 'sz-h') PR.onSizeInput(f, v);
   else if (f === 'ip-w' || f === 'ip-h') PR.onPaperInput(f, v);
 });
 view.addEventListener('change', (e) => {

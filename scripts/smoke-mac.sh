@@ -113,11 +113,11 @@ launch; sleep 9
 screencapture -x "$OUT/shot-merge.png"
 check "S1 합치기 화면에서 PDF 2개를 읽음" bash -c "grep -c 'POST /api/open' '$SUP/requests.log' | awk '{exit !(\$1>=1)}'"
 quit_app
-settings dark "{\"paper\":{\"paper\":\"custom\",\"unit\":\"mm\",\"w\":148,\"h\":210,\"orient\":\"auto\",\"margin\":\"narrow\"},\"smoke\":{\"screen\":\"img2pdf\",\"paths\":[\"$T/사진.png\",\"$T/사진.jpg\",\"$T/사진.heic\"]}}"
+settings dark "{\"paper\":{\"paper\":\"a4\",\"unit\":\"mm\",\"w\":148,\"h\":210,\"orient\":\"auto\",\"margin\":\"narrow\",\"perPage\":2,\"fit\":\"cover\",\"anchor\":\"center\",\"quality\":\"normal\"},\"smoke\":{\"screen\":\"img2pdf\",\"paths\":[\"$T/사진.png\",\"$T/사진.jpg\",\"$T/사진.heic\"]}}"
 launch; sleep 8
 screencapture -x "$OUT/shot-img2pdf-dark.png"
 quit_app
-settings light "{\"imgSize\":{\"mode\":\"px\",\"side\":\"long\",\"px\":1920,\"dpi\":150},\"smoke\":{\"screen\":\"convert\",\"tab\":\"toimg\",\"paths\":[\"$T/회의자료.pdf\"]}}"
+settings light "{\"imgSize\":{\"mode\":\"px\",\"side\":\"long\",\"px\":1920,\"dpi\":150,\"lock\":false,\"w\":1920,\"h\":1080,\"fit\":\"contain\"},\"smoke\":{\"screen\":\"convert\",\"tab\":\"toimg\",\"paths\":[\"$T/회의자료.pdf\"]}}"
 launch; sleep 8
 screencapture -x "$OUT/shot-convert-size.png"
 quit_app

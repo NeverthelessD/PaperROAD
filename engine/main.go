@@ -359,6 +359,7 @@ func (a *App) routes() http.Handler {
 	api("/api/images/put", a.handleImagesPut)
 	api("/api/images/end", a.handleImagesEnd)
 	api("/api/img2pdf", a.handleImg2PDF)
+	api("/api/img2pdf/preview", a.handleImg2PDFPreview)
 	api("/api/toppt/begin", a.handlePptBegin)
 	api("/api/toppt/put", a.handlePptPut)
 	api("/api/toppt/note", a.handlePptNote)

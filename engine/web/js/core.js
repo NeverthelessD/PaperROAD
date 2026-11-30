@@ -452,6 +452,11 @@ function drawRotated(img, r, maxPx) {
 const IMG_MAXSIDE = 8000, IMG_MAXAREA = 40e6;
 function outSize(wPt, hPt, size) {
   const sz = typeof size === 'number' ? { mode: 'dpi', dpi: size } : (size || { mode: 'dpi', dpi: 150 });
+  if (sz.exact) { // v1.4: 가로 × 세로 그대로 (맞춤: contain 여백 두기 · cover 꽉 채우기, 가운데 맞춤)
+    const W = Math.round(sz.w), H = Math.round(sz.h);
+    const scale = sz.fit === 'cover' ? Math.max(W / wPt, H / hPt) : Math.min(W / wPt, H / hPt);
+    return { scale, w: W, h: H, exact: true, ox: (W - wPt * scale) / 2, oy: (H - hPt * scale) / 2, clamped: false };
+  }
   let scale;
   if (sz.mode === 'px') {
     const base = sz.side === 'width' ? wPt : sz.side === 'height' ? hPt : Math.max(wPt, hPt);
@@ -488,15 +493,17 @@ async function renderPage(id, p, size, type) {
   const page = await doc.getPage(p);
   const rot = (page.rotate || 0) % 360;
   const vp1 = page.getViewport({ scale: 1, rotation: rot });
-  const { scale } = outSize(vp1.width, vp1.height, size);
-  const vp = page.getViewport({ scale, rotation: rot });
+  const o = outSize(vp1.width, vp1.height, size);
+  const vp = page.getViewport({ scale: o.scale, rotation: rot });
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(vp.width);
-  canvas.height = Math.round(vp.height);
+  canvas.width = o.exact ? o.w : Math.round(vp.width);
+  canvas.height = o.exact ? o.h : Math.round(vp.height);
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport: vp, intent: 'print' }).promise;
+  const params = { canvasContext: ctx, viewport: vp, intent: 'print' };
+  if (o.exact) params.transform = [1, 0, 0, 1, o.ox, o.oy];
+  await page.render(params).promise;
   const blob = await new Promise((res) => canvas.toBlob(res, type === 'png' ? 'image/png' : 'image/jpeg', 0.92));
   canvas.width = canvas.height = 0; // 메모리 바로 돌려주기
   page.cleanup();

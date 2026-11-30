@@ -155,6 +155,23 @@ func rotations(t *testing.T, p string) []int {
 	return out
 }
 
+func TestApplyOrientation(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 3, 2)) // 왼쪽 위만 빨강
+	src.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	red := func(im image.Image, x, y int) bool { r, _, _, _ := im.At(x, y).RGBA(); return r > 0x8000 }
+	// 6 = 시계 방향 90도: 왼쪽 위 → 오른쪽 위, 크기 2×3
+	d := applyOrientation(src, 6)
+	if d.Bounds().Dx() != 2 || d.Bounds().Dy() != 3 || !red(d, 1, 0) {
+		t.Fatal("방향 6")
+	}
+	if d = applyOrientation(src, 8); !red(d, 0, 2) { // 반시계 90도: 왼쪽 아래
+		t.Fatal("방향 8")
+	}
+	if d = applyOrientation(src, 3); !red(d, 2, 1) {
+		t.Fatal("방향 3")
+	}
+}
+
 func widths(t *testing.T, p string) []int {
 	t.Helper()
 	dims, err := api.PageDimsFile(p)
@@ -325,6 +342,50 @@ func TestImagesToPDFAndRender(t *testing.T) {
 	res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[0]["id"]}}, "paper": "custom", "w": 5, "h": 210})
 	if res["ok"] == true || !strings.Contains(res["error"].(string), "20mm") {
 		t.Fatalf("너무 작은 용지를 막아야 해요: %v", res)
+	}
+
+	// v1.4: 한 쪽에 2장 · 4장, 꽉 채우기 · 남길 부분, 사진 용량
+	four := []map[string]any{{"id": items[0]["id"]}, {"id": items[1]["id"]}, {"id": items[0]["id"]}, {"id": items[1]["id"]}, {"id": items[0]["id"]}}
+	res = e.call("/api/img2pdf", map[string]any{"items": four, "paper": "photo", "perPage": 4, "margin": "narrow", "name": "넷"})
+	if got := widths(t, res["path"].(string)); res["ok"] != true || len(got) != 2 || got[0] != 842 { // 사진 크기 → A4, 첫 사진 가로 → 가로 A4, 5장 → 2쪽
+		t.Fatalf("한 쪽에 4장: %v %v", res, got)
+	}
+	res = e.call("/api/img2pdf", map[string]any{"items": four[:2], "paper": "a4", "perPage": 2, "name": "둘"})
+	if got := widths(t, res["path"].(string)); res["ok"] != true || len(got) != 1 || got[0] != 595 { // 가로 사진 2장 → 세로 A4 위아래
+		t.Fatalf("한 쪽에 2장: %v %v", res, got)
+	}
+	pv := e.call("/api/img2pdf/preview", map[string]any{"items": four[:2], "paper": "a4", "perPage": 2, "margin": "none", "fit": "cover", "anchor": "start"})
+	pages := pv["pages"].([]any)
+	pg0 := pages[0].(map[string]any)
+	ops := pg0["ops"].([]any)
+	o0, o1 := ops[0].(map[string]any), ops[1].(map[string]any)
+	b0, c0 := o0["box"].([]any), o0["clip"].([]any)
+	// 칸: 210 × 147mm (위). 400×300 사진을 꽉 채우면 210 × 157.5 → 위를 남기므로 y = 0, 칸으로 가림
+	if len(pages) != 1 || b0[1].(float64) != 0 || int(b0[3].(float64)*10) != 1575 || int(c0[3].(float64)) != 147 {
+		t.Fatalf("꽉 채우기 · 위쪽: %v", pg0)
+	}
+	b1 := o1["box"].([]any) // 300×500 세로 사진(아래 칸): 가로 210 에 맞춰 350 높이, 위를 남김 → y = 150 (칸 시작)
+	if int(b1[1].(float64)) != 150 || o1["clip"] == nil {
+		t.Fatalf("꽉 채우기 아래 칸: %v", o1)
+	}
+	pv = e.call("/api/img2pdf/preview", map[string]any{"items": four[:1], "paper": "a4", "fit": "contain"})
+	if pv["pages"].([]any)[0].(map[string]any)["ops"].([]any)[0].(map[string]any)["clip"] != nil {
+		t.Fatalf("여백 두기에는 가림이 없어야 해요: %v", pv)
+	}
+	big := filepath.Join(dir, "큰사진.jpg")
+	os.WriteFile(big, noisyJPEG(t, 3200, 2400, 3, 95), 0o644)
+	bi := e.open(big)
+	sizes := map[string]int64{}
+	for _, q := range []string{"original", "normal", "light"} {
+		res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": bi[0]["id"]}}, "paper": "a4", "quality": q, "name": "용량_" + q})
+		st, err := os.Stat(res["path"].(string))
+		if res["ok"] != true || err != nil {
+			t.Fatalf("용량 %s: %v", q, res)
+		}
+		sizes[q] = st.Size()
+	}
+	if !(sizes["normal"] < sizes["original"] && sizes["light"] < sizes["normal"]) {
+		t.Fatalf("사진 용량 줄이기: %v", sizes)
 	}
 
 	// PDF → 그림 (화면이 그린 그림을 저장)
