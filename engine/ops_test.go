@@ -457,3 +457,93 @@ func TestParseRanges(t *testing.T) {
 		t.Fatal(compactPages([]int{6, 2, 3, 9, 10, 11}))
 	}
 }
+
+// 원본 이름이 길거나 원본 폴더에 쓸 수 없어도 그림 저장이 되는지 (2026-12-09 '그림을 저장하지 못했어요')
+func TestImagesLongNameAndFallback(t *testing.T) {
+	e := newTestEnv(t)
+	put := func(job, pg string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/images/put?job="+job+"&p="+pg, bytes.NewReader(noisyJPEG(t, 50, 70, 2, 80)))
+		req.Host = "127.0.0.1"
+		req.Header.Set("x-token", "tok")
+		rec := httptest.NewRecorder()
+		e.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	// 1) 긴 한글 이름 (파일은 만들 수 있지만 "_12쪽.jpg" 를 붙이면 255바이트를 넘는 길이)
+	long := strings.Repeat("가나다라마바사아자차", 8) + "에관한연구" // 85자 = 255바이트 넘지 않게 원본만 겨우
+	long = long[:246]                                                // 82자 = 246바이트 + ".pdf" = 250
+	p := filepath.Join(e.dir, long+".pdf")
+	makePDF(t, p, 12, 210, 297, 100, 140)
+	id := e.open(p)[0]["id"].(string)
+	b := e.call("/api/images/begin", map[string]any{"id": id, "ext": "jpg", "count": 2, "task": "toimg"})
+	job := b["job"].(string)
+	for _, pg := range []string{"1", "12"} {
+		if rec := put(job, pg); rec.Code != 200 {
+			t.Fatalf("긴 이름 put: %s", rec.Body.String())
+		}
+	}
+	end := e.call("/api/images/end", map[string]any{"job": job})
+	if end["ok"] != true || end["count"].(float64) != 2 {
+		t.Fatalf("긴 이름 end: %v", end)
+	}
+	ents, _ := os.ReadDir(end["path"].(string))
+	for _, en := range ents {
+		if len(en.Name()) > maxNameBytes || !strings.HasSuffix(en.Name(), "쪽.jpg") {
+			t.Fatalf("이름이 길거나 꼬리가 없음: %q (%d)", en.Name(), len(en.Name()))
+		}
+	}
+
+	// 2) 저장 도중 원본 폴더에 쓸 수 없게 되면 다운로드 폴더로 옮겨서 저장
+	src := filepath.Join(e.dir, "원본")
+	os.MkdirAll(src, 0o755)
+	p2 := filepath.Join(src, "보고서.pdf")
+	makePDF(t, p2, 3, 210, 297, 100, 140)
+	id2 := e.open(p2)[0]["id"].(string)
+	b = e.call("/api/images/begin", map[string]any{"id": id2, "ext": "jpg", "count": 2, "task": "toimg"})
+	job = b["job"].(string)
+	if rec := put(job, "1"); rec.Code != 200 {
+		t.Fatalf("put 1: %s", rec.Body.String())
+	}
+	jdir := filepath.Join(src, "보고서 JPG")
+	os.Chmod(jdir, 0o555) // 쓰기 막기 (root 면 무시돼서 아래에서 폴더를 파일로 바꿔치기)
+	if os.Geteuid() == 0 {
+		os.Rename(filepath.Join(jdir, "보고서_1쪽.jpg"), filepath.Join(src, "keep.jpg"))
+		os.Remove(jdir)
+		os.WriteFile(jdir, []byte("x"), 0o644)
+	}
+	if rec := put(job, "2"); rec.Code != 200 {
+		t.Fatalf("막힌 폴더 → 다운로드 폴더 put: %s", rec.Body.String())
+	}
+	end = e.call("/api/images/end", map[string]any{"job": job})
+	if end["ok"] != true || end["moved"] != true || filepath.Dir(end["path"].(string)) != downloadsDir() ||
+		!fileExists(filepath.Join(end["path"].(string), "보고서_2쪽.jpg")) {
+		t.Fatalf("옮겨 저장 end: %v", end)
+	}
+	if os.Geteuid() != 0 && !fileExists(filepath.Join(end["path"].(string), "보고서_1쪽.jpg")) {
+		t.Fatal("먼저 저장한 1쪽도 함께 옮겨야 해요")
+	}
+	os.Chmod(jdir, 0o755)
+
+	// 3) 한 장짜리: 원본 폴더가 사라지면 다운로드 폴더에 저장
+	src3 := filepath.Join(e.dir, "원본3")
+	os.MkdirAll(src3, 0o755)
+	p3 := filepath.Join(src3, "메모.pdf")
+	makePDF(t, p3, 2, 210, 297, 100, 140)
+	id3 := e.open(p3)[0]["id"].(string)
+	b = e.call("/api/images/begin", map[string]any{"id": id3, "ext": "png", "count": 1, "task": "toimg"})
+	job = b["job"].(string)
+	os.RemoveAll(src3)
+	png := testPNG(t, 40, 40)
+	req := httptest.NewRequest("POST", "/api/images/put?job="+job+"&p=2", bytes.NewReader(png))
+	req.Host = "127.0.0.1"
+	req.Header.Set("x-token", "tok")
+	rr := httptest.NewRecorder()
+	e.handler.ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatalf("다운로드 폴더로 옮겨 저장 실패: %s", rr.Body.String())
+	}
+	end = e.call("/api/images/end", map[string]any{"job": job})
+	if end["ok"] != true || end["moved"] != true || filepath.Dir(end["path"].(string)) != downloadsDir() {
+		t.Fatalf("옮겨 저장 end: %v", end)
+	}
+}

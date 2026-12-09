@@ -17,7 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 type Recent struct {
@@ -131,6 +133,7 @@ func (a *App) destDir(src *Item, askDir string) (string, error) {
 
 // uniquePath returns dir/name, adding " (2)" … before the extension when the name is taken.
 func uniquePath(dir, name string) string {
+	name = fitName(name)
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	p := filepath.Join(dir, name)
@@ -142,6 +145,7 @@ func uniquePath(dir, name string) string {
 
 // uniqueDir makes a new folder dir/name (adding " (2)" … when taken).
 func uniqueDir(dir, name string) (string, error) {
+	name = fitName(name)
 	p := filepath.Join(dir, name)
 	for i := 2; fileExists(p); i++ {
 		p = filepath.Join(dir, fmt.Sprintf("%s (%d)", name, i))
@@ -150,6 +154,56 @@ func uniqueDir(dir, name string) (string, error) {
 		return "", errors.New("결과를 담을 폴더를 만들지 못했어요")
 	}
 	return p, nil
+}
+
+// 맥 파일 이름은 255바이트까지예요(한글 한 글자 = 3바이트, 풀어 쓴 꼴이면 더 길어요).
+// 원본 이름이 길면 "_3쪽.jpg" 같은 꼬리를 붙이다 넘칠 수 있어서, 꼬리 · 확장자는 두고 앞 이름을 줄여요.
+// " (2)" 를 붙일 자리와 풀어 쓴 꼴로 바뀔 여유를 남겨 200바이트로 맞춰요.
+const maxNameBytes = 200
+
+func fitName(name string) string {
+	if len(name) <= maxNameBytes {
+		return name
+	}
+	ext := filepath.Ext(name)
+	if len(ext) > 16 {
+		ext = ""
+	}
+	base := strings.TrimSuffix(name, ext)
+	// 꼬리("_3쪽", "_2-3,6쪽", " JPG" …)는 마지막 '_' 또는 ' ' 뒤 짧은 부분이면 살려요
+	tail := ""
+	if i := strings.LastIndexAny(base, "_ "); i > 0 && len(base)-i <= 40 {
+		base, tail = base[:i], base[i:]
+	}
+	room := maxNameBytes - len(ext) - len(tail) - len("…")
+	if room < 12 {
+		room, tail = maxNameBytes-len(ext)-len("…"), ""
+	}
+	for len(base) > room {
+		_, size := utf8.DecodeLastRuneInString(base)
+		base = base[:len(base)-size]
+	}
+	return strings.TrimRight(base, " .") + "…" + tail + ext
+}
+
+// saveErr turns a file-system error into plain words (and records the real reason in requests.log).
+func saveErr(what, path string, err error) string {
+	diag.line(fmt.Sprintf("저장 실패 · %s · %s · %v", what, path, err))
+	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return "디스크 공간이 모자라서 저장하지 못했어요. 공간을 비우고 다시 해 주세요"
+	case errors.Is(err, syscall.EROFS):
+		return "읽기 전용 위치라서 저장하지 못했어요. 설정에서 저장 위치를 바꿔 주세요"
+	case errors.Is(err, os.ErrPermission):
+		return "이 폴더에 저장할 권한이 없어요. 설정에서 저장 위치를 바꿔 주세요"
+	case errors.Is(err, syscall.ENAMETOOLONG):
+		return "파일 이름이 너무 길어서 저장하지 못했어요. 원본 이름을 줄여 주세요"
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return "저장하지 못했어요 (" + err.Error() + ")"
 }
 
 // moveInto moves a finished temp file to its final place (copying when on another disk).

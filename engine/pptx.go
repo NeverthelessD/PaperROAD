@@ -154,7 +154,7 @@ func (a *App) handlePptPut(w http.ResponseWriter, r *http.Request) {
 	}
 	file := filepath.Join(job.tmp, fmt.Sprintf("%d.%s", p, ext))
 	if err := os.WriteFile(file, b, 0o644); err != nil {
-		jsonError(w, 500, "그림을 저장하지 못했어요. 디스크 공간을 확인해 주세요")
+		jsonError(w, 500, saveErr("PPT 쪽 그림", file, err))
 		return
 	}
 	a.ppt.mu.Lock()

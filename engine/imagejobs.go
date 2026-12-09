@@ -28,6 +28,7 @@ type imageJob struct {
 	task    string
 	dir     string // 그림을 넣을 폴더
 	folder  bool   // 새로 만든 폴더인지
+	moved   bool   // 처음 고른 곳에 저장하지 못해 다운로드 폴더로 옮겼는지
 	written []string
 	created time.Time
 }
@@ -124,15 +125,78 @@ func (a *App) handleImagesPut(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, 400, "그림 형식이 맞지 않아요")
 		return
 	}
-	out := uniquePath(job.dir, fmt.Sprintf("%s_%d쪽.%s", job.item.Base, p, job.ext))
-	if err := os.WriteFile(out, b, 0o644); err != nil {
-		jsonError(w, 500, "그림을 저장하지 못했어요")
-		return
+	name := fmt.Sprintf("%s_%d쪽.%s", job.item.Base, p, job.ext)
+	out := uniquePath(job.dir, name)
+	err = os.WriteFile(out, b, 0o644)
+	if err != nil {
+		os.Remove(out)
+		msg := saveErr("그림", out, err)
+		// 고른 곳(원본 옆 등)에 쓸 수 없으면 다운로드 폴더로 옮겨서 한 번 더 해 봐요
+		if !a.moveImageJob(job) {
+			jsonError(w, 500, msg)
+			return
+		}
+		out = uniquePath(job.dir, name)
+		if err = os.WriteFile(out, b, 0o644); err != nil {
+			os.Remove(out)
+			jsonError(w, 500, saveErr("그림(다운로드 폴더)", out, err))
+			return
+		}
 	}
 	a.images.mu.Lock()
 	job.written = append(job.written, out)
 	a.images.mu.Unlock()
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+// moveImageJob: 저장 중인 작업을 다운로드 폴더로 옮겨요(이미 저장한 그림도 함께). 옮겼으면 true.
+func (a *App) moveImageJob(job *imageJob) bool {
+	d := filepath.Clean(downloadsDir())
+	parent := filepath.Clean(job.dir)
+	if job.folder {
+		parent = filepath.Clean(filepath.Dir(job.dir))
+	}
+	if job.moved || parent == d { // 이미 다운로드 폴더예요
+		return false
+	}
+	os.MkdirAll(d, 0o755)
+	if !writable(d) {
+		return false
+	}
+	newDir := d
+	if job.folder {
+		nd, err := uniqueDir(d, job.item.Base+" "+strings.ToUpper(job.ext))
+		if err != nil {
+			return false
+		}
+		newDir = nd
+	}
+	a.images.mu.Lock()
+	defer a.images.mu.Unlock()
+	var moved []string
+	for _, old := range job.written {
+		if !fileExists(old) { // 없어진 것은 건너뛰어요
+			continue
+		}
+		nw := uniquePath(newDir, filepath.Base(old))
+		if err := moveInto(old, nw); err != nil {
+			diag.line(fmt.Sprintf("저장 실패 · 옮기기 · %s · %v", old, err))
+			for _, m := range moved { // 되돌려 놓기
+				moveInto(m, filepath.Join(job.dir, filepath.Base(m)))
+			}
+			if job.folder {
+				os.Remove(newDir)
+			}
+			return false
+		}
+		moved = append(moved, nw)
+	}
+	if job.folder {
+		os.Remove(job.dir)
+	}
+	diag.line(fmt.Sprintf("그림 저장 위치를 다운로드 폴더로 바꿈 · %s → %s", job.dir, newDir))
+	job.dir, job.written, job.moved = newDir, moved, true
+	return true
 }
 
 func (a *App) handleImagesEnd(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +235,11 @@ func (a *App) handleImagesEnd(w http.ResponseWriter, r *http.Request) {
 	if job.folder {
 		path = job.dir
 	}
-	a.finish(w, job.task, path, len(written), job.folder, nil)
+	var extra map[string]any
+	if job.moved {
+		extra = map[string]any{"moved": true}
+	}
+	a.finish(w, job.task, path, len(written), job.folder, extra)
 }
 
 var _ = filepath.Join
