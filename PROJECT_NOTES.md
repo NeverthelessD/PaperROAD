@@ -3,7 +3,7 @@
 
 # PaperROAD — 프로젝트 노트
 
-PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon). made by. Nevertheless_D
+PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon) + Windows 10/11 (2026-12-13~). made by. Nevertheless_D
 사용자는 개발자가 아니에요. 한국어로 쉽게 설명하고, 터미널 사용을 요구하지 말 것. 결과물은 더블클릭으로 쓸 수 있게.
 
 ---
@@ -53,10 +53,26 @@ PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon). made by. Nevertheless
       · PPT 쪽 그림 저장 실패도 같은 saveErr · go test(TestImagesLongNameAndFallback)
       · 사용자 맥의 실제 원인은 아직 모름(지원 폴더는 원격으로 못 읽음) → 다시 생기면 '진단 정보 보기'의 requests.log '저장 실패' 줄을 볼 것
 
+- [x] 15. Windows 판 1.4.1 (사용자 요청 2026-12-13 "윈도우용 프로그램 만들어줘"): 맥 1.4.1 과 같은 기능 · 같은 화면(확정 디자인 그대로라 새 시안 없이)
+      · 실행기(launcher_windows.go, MSROAD 방식): PaperROAD.exe → %LOCALAPPDATA%\PaperROAD\bin\paperroad-engine.exe 로 복사해 --engine, Edge/Chrome --app 창(1320×880)
+      · 창을 닫으면 엔진도 끝: 화면 pagehide → /api/bye → 8초 안에 요청 없으면 종료, bye 없이 사라져도 20분 소식 없으면 종료(PPT → PDF · 업데이트 중이면 기다림)
+      · winps.go(PowerShell 5.1, 스크립트는 Support/ps/*.ps1 BOM UTF-8, 경로는 인자로): 파일 고르기 · 폴더 고르기(맨 앞 투명 주인 창),
+        HEIC → JPEG(WIC, 'HEIF 이미지 확장' 필요, 방향 적용), PPT → PDF(PowerPoint COM: 읽기 전용 · 창 없이 열고 SaveAs 32, 우리가 켰으면 끔) · LibreOffice(soffice.exe). Keynote 는 목록에서 뺌
+      · 끌어 넣기는 경로를 몰라서: /api/locate 가 이름 · 크기 · 고친 시각(±2초)이 같은 파일을 바탕 화면 · 다운로드 · 문서 · 사진(OneDrive 포함) · 이번에 연 폴더에서 찾아
+        딱 하나면 원본으로 엶(→ '원본 옆에' 저장), 아니면 예전처럼 내용 받기(→ 다운로드 폴더)
+      · 화면 글자: 엔진이 <html data-os="windows"> → core.js PR.L (Finder→탐색기, ⌘→Ctrl, 이 맥→이 PC, 맥 설정 따름→Windows 설정 따름, 신호등 숨김)
+      · 파일 이름: Windows 에서 못 쓰는 <>"|?* · 끝의 점/빈칸 지움(safeName). update.go 다시 시작 환경 변수 PaperROAD_ → PAPERROAD_ 고침(Windows 다시 시작에 필요)
+      · 시험: go test · 리눅스 Playwright 15/15 (FAKE_OS=windows: 문구 · 신호등 · Ctrl+Z · 끌어 넣기 원래 자리 찾기 · 설정 · 라이트/다크 · 새로고침은 그대로 · 창 닫으면 엔진 끝)
+      · Wine 은 이 작업 환경에서 wine 자체가 멈춰(free(): invalid pointer) 못 돌림 — MSROAD 와 같은 실행기 코드
+      · scripts/build-win.sh → releases/PaperROAD-win-1.4.1.zip · latest-win.json · download/PaperROAD-Windows.zip(+ docs/PaperROAD_Windows_사용가이드.png, guide-win.html)
+      · [ ] 실제 Windows PC 에서 확인: SmartScreen, 앱 창, 파일/폴더 고르기 창이 앞에 뜨는지, HEIC, PowerPoint → PDF, 창 닫으면 엔진 끝, 업데이트
+
 ### 다음에 할 수 있는 일
 - [ ] 사용자 맥에서 실제로 써 보기 (끌어 놓기 · 파일 선택 창 · 저장 위치 · HEIC)
 
 ### 작업 기록
+- 2026-12-13 Windows 판 1.4.1 — 위 15. 맥 코드는 바뀐 동작 없음(공통 코드에 isWindows 갈래만 추가, main.go 의 launcherMode 는 맥에서 늘 false).
+  Windows 판과 맥 판은 피드가 따로(latest-win.json / latest.json)라 한쪽만 내도 돼요. 공통 코드(엔진 · 화면)를 고쳤으면 둘 다 내기.
 - 2026-12-09 v1.4.1 — 그림 저장 실패 대응(위 14). writable() 은 빈 숨김 파일로만 시험해서 디스크가 꽉 찼거나 이름이 너무 긴 경우를 못 잡아요 → 실제 쓰기에서 saveErr + 다운로드 폴더로 옮기기.
 - 2026-11-30 v1.4.0 — 이미지 → PDF 배치는 img2pdf.go layoutImages(imgLayoutIn) 하나가 PDF 와 미리 보기를 함께 계산(따로 계산하지 않기).
   한 쪽에 2장: 자동이면 첫 사진이 가로 → 세로 용지 위아래, 세로 → 가로 용지 나란히. 여러 장이면 '사진 크기' 용지는 A4. 사진 사이 간격 3/6/8mm(여백 없음/좁게/보통).
@@ -122,6 +138,18 @@ scripts/ci-mac.sh      빌드 서버 진입점 → ci-results 브랜치에 결�
 scripts/release.sh     ci-results 확인 → releases/PaperROAD-<v>.zip · latest.json · download/PaperROAD.zip(publish-download.sh)
 scripts/guide.py       docs/guide.html → docs/PaperROAD_사용가이드.png
 ```
+Windows (2026-12-13~):
+```
+engine/launcher_windows.go  PaperROAD.exe 두 번 누르기 → 켜져 있으면 창만 · 아니면 bin 으로 복사해 --engine(PAPERROAD_VIA=windows) · Edge/Chrome --app 창
+engine/launcher_other.go    맥 · 리눅스: launcherMode() = false
+engine/proc_windows.go      창 숨기기 · 분리 실행 · ShellExecute · 탐색기 /select · MessageBox
+engine/winps.go             PowerShell: 파일/폴더 고르기 · HEIC(WIC) · PowerPoint COM · LibreOffice 경로 · Windows 버전
+engine/platform.go          isWindows · uiOS()(PAPERROAD_FAKE_OS)
+scripts/build-win.sh        리눅스에서 빌드(go-winres 아이콘 · 매니페스트) → releases/PaperROAD-win-<v>.zip · latest-win.json · download/PaperROAD-Windows.zip
+docs/guide-win.html         Windows 사용 가이드 원본 → python3 scripts/guide.py win
+```
+기록(Windows): %LOCALAPPDATA%\PaperROAD\{engine.log, requests.log, settings.json, recent.json, ps\, bin\, backup\PaperROAD.exe}
+
 엔진 실행 사슬: PaperROAD.app(Swift, Dock) → paperroad-engine(지킴이, PAPERROAD_SUPERVISOR=1) → paperroad-engine(엔진, PAPERROAD_CHILD=1).
 기록: ~/Library/Application Support/PaperROAD/{launcher.log, requests.log, engine.log, engine.out, settings.json, recent.json}
 
@@ -133,6 +161,8 @@ PAPERROAD_TEST_PICK="/path/a.pdf|/path/b.jpg" PAPERROAD_TEST_CHOOSE=/tmp/out PAP
 ```
 → Playwright 로 `http://127.0.0.1:47931/?t=tok`. 맥 껍데기의 끌어 놓기는 `PR.native('drop', {paths:[...], x, y})` 로 흉내 내요.
 HEIC 는 리눅스에 sips 가 없어서 맥 빌드 서버에서만 시험돼요.
+Windows 화면 시험: 위 명령에 `PAPERROAD_FAKE_OS=windows PAPERROAD_VIA=windows PAPERROAD_BYE_WAIT=3s PAPERROAD_LOCATE_DIRS=<폴더>` 를 더해요
+(창 닫기는 Playwright 에서 page.goto('about:blank') 로 흉내 — page.close() 는 pagehide 를 안 보냄).
 맥 빌드 서버 화면 시험: settings.json 의 `ui.smoke = {screen, paths}` 면 그 화면을 파일과 함께 열어요 (사용자는 안 씀).
 
 ## 결정 사항
@@ -170,3 +200,5 @@ HEIC 는 리눅스에 sips 가 없어서 맥 빌드 서버에서만 시험돼요
    → status.json(build/smoke 모두 ok), results.txt, shot-*.png 확인
 3. `scripts/release.sh --notes "바뀐 점 1" "바뀐 점 2"` → 커밋 · 푸시. 처음 설치용은 download/PaperROAD.zip(최신판 1개만).
 4. 맥 기계가 배정되지 않으면 워크플로 파일을 조금 바꿔 다시 푸시.
+5. Windows 도 낼 때: `PATH=$PATH:~/go/bin scripts/build-win.sh --notes "바뀐 점"` (go-winres 필요: `go install github.com/tc-hib/go-winres@latest`)
+   → releases/PaperROAD-win-<v>.zip · latest-win.json · download/PaperROAD-Windows.zip 커밋 · 푸시. 링크: raw/main/download/PaperROAD-Windows.zip

@@ -7,6 +7,19 @@ const T = new URLSearchParams(location.search).get('t') || '';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
+// 맥 · Windows 글자 — 엔진이 <html data-os="windows"> 로 알려 줘요 (Windows 판: Edge · Chrome 앱 창)
+const WIN = document.documentElement.dataset.os === 'windows';
+const L = (PR.L = WIN
+  ? { win: true, finder: '탐색기에서 보기', finderIn: '탐색기에서', pc: 'PC', cmd: 'Ctrl+', cmdKey: 'Ctrl', sysTheme: 'Windows 설정 따름' }
+  : { win: false, finder: 'Finder에서 보기', finderIn: 'Finder에서', pc: '맥', cmd: '⌘', cmdKey: '⌘', sysTheme: '맥 설정 따름' });
+if (WIN) {
+  document.documentElement.classList.add('win');
+  const sb = document.getElementById('settingsBtn');
+  if (sb) sb.title = '설정 (Ctrl+,)';
+  // 앱 창을 닫으면 엔진도 곧 끝나요 (새로고침이면 바로 다시 요청이 와서 그대로 이어져요)
+  window.addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye?t=' + encodeURIComponent(T), ''); } catch (e) { /* 괜찮아요 */ } });
+}
+
 // 맥 앱 껍데기(Swift)가 있으면 파일 고르기 · 폴더 고르기 창을 맥 방식으로 열어요
 const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.paperroad;
 PR.native = PR.native || null;
@@ -178,13 +191,13 @@ function modal(html, opts = {}) {
   return { el: ov, close };
 }
 
-// 저장 결과 알림 + Finder 에서 보기
+// 저장 결과 알림 + Finder(Windows: 탐색기) 에서 보기
 function savedToast(r) {
   $('#toasts').replaceChildren(); // 앞선 알림은 치우고 결과를 잘 보이게
   const what = r.folder ? `${r.name} 폴더에 ${r.count}개` : r.name;
   toast('저장했어요 · ' + what, {
     sub: r.moved ? `처음 고른 곳에는 저장할 수 없어서 ${r.dir || '다운로드'} 폴더에 저장했어요` : (r.dir ? `${r.dir} 폴더` : ''),
-    action: { label: 'Finder에서 보기', run: () => reveal(r.path) },
+    action: { label: L.finder, run: () => reveal(r.path) },
     ms: 9000,
   });
   PR.loadRecent && PR.loadRecent();
@@ -211,12 +224,24 @@ async function openPaths(paths) {
 }
 
 async function uploadFiles(files) {
-  const list = Array.from(files || []);
+  let list = Array.from(files || []);
   if (!list.length) return [];
+  // Windows 판: 탐색기에서 끌어 넣은 파일은 경로를 몰라요 → 같은 파일을 자주 쓰는 폴더에서 찾으면 원본으로 열어요
+  // (그래야 '원본 파일 옆에' 저장돼요). 못 찾은 것만 내용을 받아요.
+  let found = [];
+  if (WIN) {
+    try {
+      const r = await api('/api/locate', { files: list.map((f) => ({ name: f.name, size: f.size, mtime: f.lastModified })) });
+      const ps = r.paths || [];
+      if (ps.some(Boolean)) found = await openPaths(ps.filter(Boolean));
+      list = list.filter((f, i) => !ps[i]);
+    } catch (e) { /* 못 찾으면 예전처럼 받아요 */ }
+    if (!list.length) return found;
+  }
   const fd = new FormData();
   for (const f of list) fd.append('files', f, f.name);
   const b = list.length > 1 || list[0].size > 5e6 ? busy('파일을 넣는 중…') : null;
-  try { return addItems(await api('/api/upload', fd)); } catch (e) { toastErr(e); return []; } finally { b && b.done(); }
+  try { return found.concat(addItems(await api('/api/upload', fd))); } catch (e) { toastErr(e); return found; } finally { b && b.done(); }
 }
 
 // kind: pdf | image | any
@@ -255,7 +280,7 @@ async function askDir(item) {
       path = r && r.path;
     } catch (e) { toastErr(e); return null; }
   } else {
-    try { path = (await api('/api/choose-folder', {})).path; } catch (e) { toastErr(e); return null; }
+    try { path = (await api('/api/choose-folder', { start: item && item.dir || '' })).path; } catch (e) { toastErr(e); return null; }
   }
   return path || null;
 }
@@ -541,4 +566,4 @@ async function exportImages(item, pages, { ext = 'jpg', size = 150, task = 'toim
 }
 
 Object.assign(PR, { api, esc, $, $$, toast, toastErr, busy, modal, savedToast, reveal, pickFiles, openPaths, uploadFiles, askDir,
-  thumb, thumbImg, observeThumbs, pdfDoc, exportImages, outSize, pageBox, paperName, fmtSize, ago, fileColor, fmt, logClient, bridge });
+  thumb, thumbImg, observeThumbs, pdfDoc, exportImages, outSize, pageBox, paperName, fmtSize, ago, fileColor, fmt, logClient, bridge, L });

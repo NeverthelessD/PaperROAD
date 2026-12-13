@@ -1,4 +1,4 @@
-// PaperROAD — PDF 페이지 정리 · 변환 (macOS, Apple Silicon)
+// PaperROAD — PDF 페이지 정리 · 변환 (macOS Apple Silicon · Windows 10/11)
 // made by. Nevertheless_D
 package main
 
@@ -61,13 +61,24 @@ var started = time.Now()
 func env(k string) string { return os.Getenv("PAPERROAD_" + k) }
 
 func main() {
+	// Windows: PaperROAD.exe 하나가 실행기와 엔진을 겸해요 (더블클릭 → 실행기, --engine → 엔진). 맥은 늘 false.
+	if launcherMode() {
+		runLauncher()
+		return
+	}
 	log.SetFlags(log.LstdFlags)
 	home, _ := os.UserHomeDir()
 	support := env("SUPPORT")
 	if support == "" {
-		if runtime.GOOS == "darwin" {
+		switch runtime.GOOS {
+		case "darwin":
 			support = filepath.Join(home, "Library", "Application Support", "PaperROAD")
-		} else {
+		case "windows":
+			support = filepath.Join(os.Getenv("LOCALAPPDATA"), "PaperROAD")
+			if os.Getenv("LOCALAPPDATA") == "" {
+				support = filepath.Join(home, "AppData", "Local", "PaperROAD")
+			}
+		default:
 			support = filepath.Join(home, ".paperroad")
 		}
 	}
@@ -115,6 +126,7 @@ func main() {
 		}()
 	}
 	go app.watchParent()
+	go app.watchWindow()
 	go func() { defer recoverLog("autoLoop"); app.upd.autoLoop() }()
 	srv := &http.Server{Handler: hostGuard(recordRequests(app.routes())), ErrorLog: log.Default()}
 	log.Fatal(srv.Serve(ln))
@@ -153,6 +165,71 @@ func listen(pref string, wait bool) net.Listener {
 // ---------------------------------------------------------------- lifecycle
 
 func nativeShell() bool { return env("SHELL") == "native" }
+
+// windowApp: Windows 판 — 실행기가 엔진을 켜고 Edge · Chrome '앱 창'으로 화면을 열어요 (시험: PAPERROAD_VIA=windows)
+func windowApp() bool { return env("VIA") == "windows" }
+
+// lastSeen: 화면이 마지막으로 엔진에 요청한 때 · byeAt: 화면이 '창을 닫아요'라고 알린 때 (Windows 판만 씀)
+var (
+	seenMu   sync.Mutex
+	lastSeen = time.Now()
+	byeAt    time.Time
+)
+
+func touchSeen(bye bool) {
+	seenMu.Lock()
+	lastSeen = time.Now()
+	if bye {
+		byeAt = lastSeen
+	} else {
+		byeAt = time.Time{}
+	}
+	seenMu.Unlock()
+}
+
+// watchWindow (Windows 판): 앱 창을 닫으면 엔진도 끝나요 — 창 없이 뒤에서 혼자 돌지 않게.
+//
+//	창이 닫힐 때 화면이 /api/bye 를 보내고, 몇 초 안에 다시 요청이 없으면(새로고침이 아니면) 끝나요.
+//	창이 갑자기 사라져 bye 가 없어도, 화면은 1분마다 /api/poll 을 보내니 오래 소식이 없으면 끝나요.
+//	PPT → PDF 처럼 뒤에서 하는 일이 있거나 업데이트 중이면 기다려요.
+func (a *App) watchWindow() {
+	if !windowApp() {
+		return
+	}
+	defer recoverLog("watchWindow")
+	byeWait, idleMax := 8*time.Second, 20*time.Minute
+	if v, err := time.ParseDuration(env("BYE_WAIT")); err == nil {
+		byeWait = v
+	}
+	for range time.Tick(time.Second) {
+		seenMu.Lock()
+		seen, bye := lastSeen, byeAt
+		seenMu.Unlock()
+		if a.busyInBackground() {
+			continue
+		}
+		if !bye.IsZero() && time.Since(bye) > byeWait {
+			a.shutdownWhy("앱 창을 닫음")
+		}
+		if time.Since(seen) > idleMax {
+			a.shutdownWhy(fmt.Sprintf("앱 창에서 %s 동안 소식이 없음", idleMax))
+		}
+	}
+}
+
+func (a *App) busyInBackground() bool {
+	if a.upd != nil && a.upd.Busy() {
+		return true
+	}
+	a.topdf.mu.Lock()
+	defer a.topdf.mu.Unlock()
+	for _, j := range a.topdf.jobs {
+		if j.State == "running" {
+			return true
+		}
+	}
+	return false
+}
 
 // watchParent: 지킴이(부모)가 사라지면 엔진도 끝나요 — 혼자 남아 몰래 돌지 않게
 func (a *App) watchParent() {
@@ -222,6 +299,7 @@ func (a *App) settingsJSON() map[string]any {
 		"home":       home,
 		"build":      build,
 		"platform":   runtime.GOOS + "/" + runtime.GOARCH,
+		"os":         uiOS(),
 		"heic":       canConvertHEIC(),
 	}
 }
@@ -279,6 +357,8 @@ func (a *App) routes() http.Handler {
 				return
 			}
 			b, _ := webFiles.ReadFile("web/index.html")
+			// 화면이 처음부터 OS 에 맞는 글자(⌘/Ctrl · Finder/탐색기)를 쓰게 html 에 표시해요
+			b = []byte(strings.Replace(string(b), `<html lang="ko">`, `<html lang="ko" data-os="`+uiOS()+`">`, 1))
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.Write(b)
@@ -304,6 +384,7 @@ func (a *App) routes() http.Handler {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			touchSeen(path == "/api/bye")
 			defer func() {
 				if v := recover(); v != nil {
 					log.Printf("PANIC in %s: %v\n%s", path, v, debug.Stack())
@@ -320,6 +401,9 @@ func (a *App) routes() http.Handler {
 	api("/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true})
 		go func() { time.Sleep(300 * time.Millisecond); a.shutdownWhy("종료 버튼") }()
+	})
+	api("/api/bye", func(w http.ResponseWriter, r *http.Request) { // 앱 창을 닫아요 (Windows 판: 곧 엔진도 끝나요)
+		writeJSON(w, map[string]any{"ok": true})
 	})
 	api("/api/clientlog", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -346,6 +430,7 @@ func (a *App) routes() http.Handler {
 	// 파일 넣기 · 보기
 	api("/api/open", a.handleOpen)
 	api("/api/upload", a.handleUpload)
+	api("/api/locate", a.handleLocate)
 	api("/api/pick", a.handlePick)
 	api("/api/file", a.handleFile)
 	api("/api/choose-folder", a.handleChooseFolder)

@@ -1,0 +1,10 @@
+{
+  "version": "1.4.1",
+  "date": "2026-12-13",
+  "zip": "PaperROAD-win-1.4.1.zip",
+  "sha256": "947ddf0e643b23cd9da5636152be0ec4b2bbb0ce627de5afd34703c9c20bf32c",
+  "size": 12764321,
+  "notes": [
+    "Windows 판 첫 버전 — 맥과 같은 기능 (합치기 · 분할 · 회전 · 압축 · 이미지 ↔ PDF · PDF ↔ PPT)"
+  ]
+}

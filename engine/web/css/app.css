@@ -81,6 +81,9 @@ svg { flex: none; }
 .dot-badge { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pdf); box-shadow: 0 0 0 2px var(--surface); }
 /* 맥 앱(네이티브 창): 신호등 · 설정 버튼은 창 제목 막대가 그려요 */
 body.native .lights { visibility: hidden; }
+/* Windows 판: Edge · Chrome 앱 창이 제목 막대를 그려 주니 맥 신호등 자리는 없애요 */
+html.win .lights { display: none; }
+html.win .titlebar { padding-left: 16px; }
 body.native .titlebar .icon-btn { visibility: hidden; }
 
 /* ---------- 공통 ---------- */

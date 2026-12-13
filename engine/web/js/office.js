@@ -1,6 +1,6 @@
 // PaperROAD — PDF ↔ PPT 변환 화면 (v1.2, 확정 시안 'v1.2 새 기능')
 //   PDF → PPT : pdf.js 로 쪽을 선명한 그림으로 그려 엔진에 보내면, 엔진이 '슬라이드 크기 = 쪽 크기'인 pptx 를 만들어요.
-//   PPT → PDF : 엔진이 이 맥의 PowerPoint(먼저) · Keynote 에게 맡겨요. 슬라이드 크기 그대로 PDF 한 쪽이 돼요.
+//   PPT → PDF : 엔진이 이 맥의 PowerPoint(먼저) · Keynote 에게 맡겨요 (Windows: PowerPoint · LibreOffice). 슬라이드 크기 그대로 PDF 한 쪽이 돼요.
 // made by. Nevertheless_D
 'use strict';
 
@@ -20,6 +20,13 @@ const APP_DESC = {
 };
 
 const KEYNOTE_URL = 'https://apps.apple.com/kr/app/keynote/id409183694?mt=12';
+const LIBREOFFICE_URL = 'https://ko.libreoffice.org/download/download/';
+// 프로그램이 없을 때 안내 (맥: PowerPoint · Keynote / Windows: PowerPoint · LibreOffice)
+const NOAPP_TEXT = L.win
+  ? 'PaperROAD는 이 PC의 PowerPoint나 LibreOffice에게 바꾸는 일을 맡겨요. 둘 다 없어서 지금은 바꿀 수 없어요. LibreOffice는 무료예요.'
+  : 'PaperROAD는 이 맥의 PowerPoint나 Keynote에게 바꾸는 일을 맡겨요. 둘 다 없어서 지금은 바꿀 수 없어요. Keynote는 무료예요.';
+const GET_URL = L.win ? LIBREOFFICE_URL : KEYNOTE_URL;
+const GET_LABEL = L.win ? 'LibreOffice 무료로 받기' : 'App Store에서 Keynote 받기';
 
 // ---------------------------------------------------------------- 크기 이름 (A4 세로 (21.0 × 29.7 cm) · 16:9 …)
 
@@ -208,7 +215,7 @@ function renderToPdf() {
     if (r && r.status === 'working') right = `<span class="st"><span class="mini"><i></i></span>바꾸는 중…</span>`;
     else if (r && r.status === 'wait' && running) right = `<span class="st">기다리는 중</span>`;
     else if (r && r.status === 'done') {
-      right = `<span class="st done"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>다 됐어요<button type="button" class="btn sm" data-act="reveal" data-path="${esc(r.path)}">Finder에서 보기</button></span>`;
+      right = `<span class="st done"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>다 됐어요<button type="button" class="btn sm" data-act="reveal" data-path="${esc(r.path)}">${L.finder}</button></span>`;
       info = `<span>${esc(r.out)} · ${r.pages}쪽 · ${esc(r.app)}로 바꿈</span>`;
     } else if (r && r.status === 'error') {
       right = `<span class="st error">못 바꿨어요</span>${right}`;
@@ -220,24 +227,25 @@ function renderToPdf() {
   const apps = OF.apps;
   let appsBox;
   if (apps === null) {
-    appsBox = `<section class="card-box" style="gap: 14px"><span style="display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px"><span class="spinner" style="width: 16px; height: 16px"></span>이 맥에 있는 프로그램을 찾는 중…</span></section>`;
+    appsBox = `<section class="card-box" style="gap: 14px"><span style="display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px"><span class="spinner" style="width: 16px; height: 16px"></span>이 ${L.pc}에 있는 프로그램을 찾는 중…</span></section>`;
   } else if (!apps.some((a) => a.ok)) {
     appsBox = `<section class="card-box" style="gap: 12px">
       <h2 style="margin: 0; font-size: 15px; font-weight: 600">PPT를 PDF로 바꿀 프로그램이 필요해요</h2>
-      <p class="notebox">PaperROAD는 이 맥의 PowerPoint나 Keynote에게 바꾸는 일을 맡겨요. 둘 다 없어서 지금은 바꿀 수 없어요. Keynote는 무료예요.</p>
-      <div class="right" style="gap: 10px"><button type="button" class="btn" data-act="of-apps">다시 찾기</button><a class="btn primary" href="${KEYNOTE_URL}" target="_blank" rel="noopener">App Store에서 Keynote 받기</a></div>
+      <p class="notebox">${NOAPP_TEXT}</p>
+      <div class="right" style="gap: 10px"><button type="button" class="btn" data-act="of-apps">다시 찾기</button><a class="btn primary" href="${GET_URL}" target="_blank" rel="noopener">${GET_LABEL}</a></div>
     </section>`;
   } else {
     const cur = apps.find((a) => a.id === OF.app) || apps.find((a) => a.ok);
     appsBox = `<section class="card-box" style="gap: 14px">
-      <div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">어떤 프로그램으로 바꿀까요?</h2><span style="font-size: 13px; color: var(--muted)">이 맥에 있는 프로그램이 슬라이드를 그대로 PDF로 옮겨 줘요. 인터넷에 올리지 않아요.</span></div>
+      <div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">어떤 프로그램으로 바꿀까요?</h2><span style="font-size: 13px; color: var(--muted)">이 ${L.pc}에 있는 프로그램이 슬라이드를 그대로 PDF로 옮겨 줘요. 인터넷에 올리지 않아요.</span></div>
       <div class="apps" role="radiogroup" aria-label="바꾸는 프로그램">${apps.map((a) => `<button type="button" class="option" role="radio" aria-checked="${a.id === (cur && cur.id)}" data-act="of-app" data-app="${a.id}"${a.ok && !running ? '' : ' disabled'}>
           <span class="radio" aria-hidden="true"></span>
-          <span class="ot"><b>${esc(a.name)}${a.id === 'powerpoint' ? '<span class="rec">추천</span>' : ''}</b><span>${esc(APP_DESC[a.id] || '')}</span><span class="have${a.ok ? '' : ' no'}">${a.ok ? '● 이 맥에 있어요' : '이 맥에 없어요'}</span></span>
+          <span class="ot"><b>${esc(a.name)}${a.id === 'powerpoint' ? '<span class="rec">추천</span>' : ''}</b><span>${esc(APP_DESC[a.id] || '')}</span><span class="have${a.ok ? '' : ' no'}">${a.ok ? `● 이 ${L.pc}에 있어요` : `이 ${L.pc}에 없어요`}</span></span>
         </button>`).join('')}</div>
       <p class="notebox">${cur.id === 'libreoffice'
         ? 'LibreOffice가 화면 없이 뒤에서 바꿔요.'
-        : `처음 한 번은 맥이 <b>‘PaperROAD이(가) ${esc(cur.name)}을(를) 제어하려고 합니다’</b>라고 물어봐요 → <b>허용</b>을 눌러 주세요.${cur.id === 'powerpoint' ? ' PowerPoint가 파일 접근을 물어보면 <b>접근 허용</b>을 눌러요.' : ''}`} 고른 프로그램으로 안 되면 이 맥의 다른 프로그램으로 한 번 더 해 봐요.</p>
+        : L.win ? 'PowerPoint가 화면 없이 뒤에서 바꿔요. 바꾸는 동안에는 PowerPoint를 쓰지 말아 주세요.'
+        : `처음 한 번은 맥이 <b>‘PaperROAD이(가) ${esc(cur.name)}을(를) 제어하려고 합니다’</b>라고 물어봐요 → <b>허용</b>을 눌러 주세요.${cur.id === 'powerpoint' ? ' PowerPoint가 파일 접근을 물어보면 <b>접근 허용</b>을 눌러요.' : ''}`} 고른 프로그램으로 안 되면 이 ${L.pc}의 다른 프로그램으로 한 번 더 해 봐요.</p>
     </section>`;
   }
 
@@ -354,8 +362,8 @@ function noAppModal() {
   const m = modal(`<div class="noapp" role="dialog" aria-modal="true" aria-label="PPT를 PDF로 바꿀 프로그램이 없어요">
     ${ICON.pptdoc}
     <h2>PPT를 PDF로 바꿀 프로그램이 필요해요</h2>
-    <p>PaperROAD는 이 맥의 PowerPoint나 Keynote에게 바꾸는 일을 맡겨요. 둘 다 없어서 지금은 바꿀 수 없어요. Keynote는 무료예요.</p>
-    <div class="right"><button type="button" class="btn ghost" data-close>닫기</button><a class="btn primary" href="${KEYNOTE_URL}" target="_blank" rel="noopener" data-close>App Store에서 Keynote 받기</a></div>
+    <p>${NOAPP_TEXT}</p>
+    <div class="right"><button type="button" class="btn ghost" data-close>닫기</button><a class="btn primary" href="${GET_URL}" target="_blank" rel="noopener" data-close>${GET_LABEL}</a></div>
     <span class="by">made by. Nevertheless_D</span>
   </div>`);
   m.el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) setTimeout(m.close, 0); });
@@ -402,10 +410,10 @@ function toPdfDone(j) {
   const bad = j.results.filter((r) => !r.ok);
   $('#toasts').replaceChildren();
   if (j.state === 'canceled') {
-    toast(ok.length ? `멈췄어요 · ${ok.length}개는 저장했어요` : '멈췄어요', ok.length ? { action: { label: 'Finder에서 보기', run: () => reveal(ok[0].path) } } : {});
+    toast(ok.length ? `멈췄어요 · ${ok.length}개는 저장했어요` : '멈췄어요', ok.length ? { action: { label: L.finder, run: () => reveal(ok[0].path) } } : {});
   } else if (!bad.length) {
     toast(ok.length === 1 ? `저장했어요 · ${ok[0].out}` : `저장했어요 · PDF ${ok.length}개`, {
-      sub: `${ok[0].dir} 폴더 · ${ok[0].app}로 바꿈`, action: { label: 'Finder에서 보기', run: () => reveal(ok[0].path) }, ms: 9000,
+      sub: `${ok[0].dir} 폴더 · ${ok[0].app}로 바꿈`, action: { label: L.finder, run: () => reveal(ok[0].path) }, ms: 9000,
     });
   } else {
     toast(`${bad[0].name}: ${bad[0].error}`, { error: true, sub: bad[0].hint || (ok.length ? `나머지 ${ok.length}개는 저장했어요` : ''), ms: 12000 });

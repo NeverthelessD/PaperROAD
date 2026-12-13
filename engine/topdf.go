@@ -8,6 +8,8 @@ package main
 //   3) LibreOffice         — 둘 다 없고 LibreOffice 가 있을 때 (리눅스 시험도 이걸로 해요)
 // 슬라이드 크기는 프로그램이 그대로 PDF 쪽 크기로 옮겨 줘요.
 //
+// Windows 판: PowerPoint 는 COM(PowerShell, winps.go)으로, LibreOffice 는 soffice.exe 로. Keynote 는 없어요.
+//
 // 맥 규칙: osascript 는 엔진(앱의 자식)의 자식으로만 돌고, 처음 한 번 맥이 '제어 허락'을 물어봐요
 // (Info.plist 의 NSAppleEventsUsageDescription). PowerPoint · Keynote 는 샌드박스 앱이라
 // 원본을 작업 폴더에 복사하고, 결과 자리에 빈 파일을 먼저 만든 뒤(그래야 그 파일을 쓸 수 있어요) alias 로 넘겨요.
@@ -102,6 +104,12 @@ func findApp(id string) string {
 	if id == "libreoffice" {
 		return sofficePath()
 	}
+	if isWindows {
+		if id == "powerpoint" && winHasPowerPoint() {
+			return "PowerPoint.Application"
+		}
+		return ""
+	}
 	if runtime.GOOS != "darwin" {
 		return ""
 	}
@@ -132,6 +140,9 @@ func findApp(id string) string {
 }
 
 func sofficePath() string {
+	if isWindows {
+		return winSoffice()
+	}
 	for _, p := range []string{"/Applications/LibreOffice.app/Contents/MacOS/soffice", "/usr/bin/soffice", "/usr/local/bin/soffice", "/opt/homebrew/bin/soffice"} {
 		if fileExists(p) {
 			return p
@@ -154,6 +165,9 @@ func officeApps(fresh bool) []officeApp {
 	}
 	out := []officeApp{}
 	for _, id := range appOrder {
+		if id == "keynote" && uiOS() == "windows" {
+			continue // Keynote 는 맥에만 있어요
+		}
 		p := findApp(id)
 		if id == "libreoffice" && p == "" {
 			continue // LibreOffice 는 있을 때만 보여 줘요
@@ -423,7 +437,11 @@ func convertOne(ctx context.Context, ap officeApp, it *Item, dir string) (string
 	var err error
 	switch ap.ID {
 	case "powerpoint":
-		err = runScript(cctx, scriptPowerPoint, src, tmpOut, tag)
+		if isWindows {
+			err = winPowerPoint(cctx, src, tmpOut)
+		} else {
+			err = runScript(cctx, scriptPowerPoint, src, tmpOut, tag)
+		}
 	case "keynote":
 		err = runScript(cctx, scriptKeynote, src, tmpOut, tag)
 	case "libreoffice":
@@ -503,6 +521,10 @@ func friendlyConvertErr(err error) string {
 		case -128:
 			return "프로그램에서 취소했어요"
 		}
+		return "PDF로 바꾸지 못했어요. 파일을 프로그램에서 직접 열어 확인해 주세요"
+	}
+	var pe *psErr
+	if errors.As(err, &pe) {
 		return "PDF로 바꾸지 못했어요. 파일을 프로그램에서 직접 열어 확인해 주세요"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -608,8 +630,12 @@ end run`
 
 func runSoffice(ctx context.Context, bin, src, outDir, work string) error {
 	profile := "file://" + filepath.ToSlash(filepath.Join(work, "lo-profile"))
+	if isWindows { // file:///C:/Users/…
+		profile = "file:///" + filepath.ToSlash(filepath.Join(work, "lo-profile"))
+	}
 	cmd := exec.CommandContext(ctx, bin, "-env:UserInstallation="+profile, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", outDir, src)
 	cmd.WaitDelay = 3 * time.Second
+	hideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("LibreOffice: %v %s", err, lastLine(string(out)))

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// 업데이트는 저장소(NeverthelessD/PaperROAD)의 releases/latest.json 을 확인합니다. (Windows 코드는 MSROAD 와 같은 모양으로 남겨 두었지만 쓰지 않아요)
+// 업데이트는 저장소(NeverthelessD/PaperROAD)의 releases/latest.json (맥) · releases/latest-win.json (Windows) 을 확인합니다.
 const feedBase = "https://raw.githubusercontent.com/NeverthelessD/PaperROAD/main/releases/"
 
 type Release struct {
@@ -507,7 +507,7 @@ func (u *Updater) Restart(port int, token string) error {
 		}
 		cmd = exec.Command("/bin/bash", "-c", `sleep 1; exec "$0"`, launcher)
 	}
-	cmd.Env = append(os.Environ(), "PaperROAD_RESTART=1", "PaperROAD_PORT="+strconv.Itoa(port), "PaperROAD_TOKEN="+token)
+	cmd.Env = append(os.Environ(), "PAPERROAD_RESTART=1", "PAPERROAD_PORT="+strconv.Itoa(port), "PAPERROAD_TOKEN="+token)
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("다시 시작하지 못했어요: %v", err)

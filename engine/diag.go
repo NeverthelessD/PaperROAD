@@ -142,6 +142,9 @@ func markCleanExit(support, why string) {
 // ---------------------------------------------------------------- /diag
 
 var osVersion = sync.OnceValue(func() string {
+	if isWindows {
+		return winOSVersion()
+	}
 	if runtime.GOOS != "darwin" {
 		return runtime.GOOS
 	}

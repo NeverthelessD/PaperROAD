@@ -274,10 +274,16 @@ func safeName(s string) string {
 		if r < 32 || r == '/' || r == '\\' || r == ':' || r == 0x7f {
 			return -1
 		}
+		if isWindows && strings.ContainsRune(`<>"|?*`, r) { // Windows 파일 이름에 못 쓰는 글자
+			return -1
+		}
 		return r
 	}, s)
 	s = strings.TrimSpace(s)
 	s = strings.TrimLeft(s, ".")
+	if isWindows {
+		s = strings.TrimRight(s, ". ") // Windows 는 이름 끝의 점 · 빈칸을 지워 버려요
+	}
 	for len(s) > 200 {
 		_, size := utf8.DecodeLastRuneInString(s)
 		s = s[:len(s)-size]
@@ -343,6 +349,14 @@ return POSIX path of fs`
 				paths = append(paths, l)
 			}
 		}
+	} else if isWindows {
+		ps, err := winPickFiles(in.Kind, in.Multiple)
+		if err != nil {
+			log.Printf("pick (windows): %v", err)
+			jsonError(w, 500, "파일 선택 창을 열지 못했어요")
+			return
+		}
+		paths = ps
 	} else {
 		jsonError(w, 501, "파일 선택 창을 열 수 없어요")
 		return
@@ -354,6 +368,20 @@ return POSIX path of fs`
 func (a *App) handleChooseFolder(w http.ResponseWriter, r *http.Request) {
 	if t := env("TEST_CHOOSE"); t != "" {
 		writeJSON(w, map[string]any{"ok": true, "path": t})
+		return
+	}
+	if isWindows {
+		var in struct {
+			Start string `json:"start"`
+		}
+		readJSON(r, &in)
+		p, err := winChooseFolder(in.Start)
+		if err != nil {
+			log.Printf("choose folder (windows): %v", err)
+			jsonError(w, 500, "폴더 선택 창을 열지 못했어요")
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "path": p})
 		return
 	}
 	if runtime.GOOS != "darwin" {
@@ -418,6 +446,9 @@ func canConvertHEIC() bool {
 	if env("NO_SIPS") == "1" {
 		return false
 	}
+	if isWindows {
+		return true // 'HEIF 이미지 확장'이 있는지는 실제로 바꿔 봐야 알아요 (없으면 알기 쉬운 말로 알려 줘요)
+	}
 	return fileExists("/usr/bin/sips")
 }
 
@@ -435,6 +466,14 @@ func (f *Files) heicJPEG(it *Item) (string, error) {
 		return "", errors.New("이 컴퓨터에서는 HEIC 사진을 읽을 수 없어요")
 	}
 	os.MkdirAll(filepath.Dir(out), 0o755)
+	if isWindows {
+		if err := winHEIC(it.path, out); err != nil || !fileExists(out) {
+			log.Printf("heic (windows): %v", err)
+			os.Remove(out)
+			return "", errors.New("HEIC 사진을 읽지 못했어요. Microsoft Store 에서 ‘HEIF 이미지 확장’을 설치하면 읽을 수 있어요")
+		}
+		return out, nil
+	}
 	cmd := exec.Command("/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "92", it.path, "--out", out)
 	if b, err := cmd.CombinedOutput(); err != nil || !fileExists(out) {
 		log.Printf("sips heic: %v %s", err, b)
@@ -490,3 +529,115 @@ func uniqueSorted(xs []string) []string {
 }
 
 func nowStamp() string { return time.Now().Format("20060102-150405") }
+
+// ---------------------------------------------------------------- 끌어 넣은 파일의 원래 자리 찾기 (Windows 판)
+//
+// Edge · Chrome 앱 창에 탐색기에서 파일을 끌어 넣으면 화면은 파일 내용만 알고 경로는 몰라요.
+// 그러면 '원본 파일 옆에' 저장할 수 없어서, 넣기 전에 이름 · 크기 · 고친 시각이 똑같은 파일을
+// 자주 쓰는 폴더(바탕 화면 · 다운로드 · 문서 · 사진, OneDrive 포함)와 이번에 연 파일들의 폴더에서 찾아봐요.
+// 딱 하나만 맞을 때만 그 경로를 써요(아니면 예전처럼 내용을 받아요). 폴더는 한 단계 아래까지만, 2만 개까지만 봐요.
+//   POST /api/locate {files:[{name,size,mtime(ms)}]} → {paths:["" | 경로, …]}
+
+func (a *App) locateDirs() []string {
+	if t := env("LOCATE_DIRS"); t != "" { // 시험용
+		return filepath.SplitList(t)
+	}
+	home, _ := os.UserHomeDir()
+	var dirs []string
+	for _, base := range []string{home, os.Getenv("OneDrive"), os.Getenv("OneDriveConsumer"), os.Getenv("OneDriveCommercial")} {
+		if base == "" {
+			continue
+		}
+		for _, n := range []string{"Desktop", "바탕 화면", "Downloads", "Documents", "문서", "Pictures", "사진"} {
+			dirs = append(dirs, filepath.Join(base, n))
+		}
+	}
+	dirs = append(dirs, downloadsDir())
+	a.files.mu.Lock()
+	for _, it := range a.files.items {
+		if it.Dir != "" {
+			dirs = append(dirs, it.Dir)
+		}
+	}
+	a.files.mu.Unlock()
+	return dirs
+}
+
+func (a *App) handleLocate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Files []struct {
+			Name  string `json:"name"`
+			Size  int64  `json:"size"`
+			Mtime int64  `json:"mtime"`
+		} `json:"files"`
+	}
+	if err := readJSON(r, &in); err != nil || len(in.Files) > 500 {
+		jsonError(w, 400, "bad request")
+		return
+	}
+	out := make([]string, len(in.Files))
+	if uiOS() != "windows" || len(in.Files) == 0 {
+		writeJSON(w, map[string]any{"paths": out})
+		return
+	}
+	type key struct {
+		name string
+		size int64
+	}
+	want := map[key][]int{}
+	for i, f := range in.Files {
+		k := key{strings.ToLower(composeHangul(f.Name)), f.Size}
+		want[k] = append(want[k], i)
+	}
+	found := make([][]string, len(in.Files))
+	seenDir := map[string]bool{}
+	budget := 20000
+	var scan func(dir string, depth int)
+	scan = func(dir string, depth int) {
+		if budget <= 0 || seenDir[strings.ToLower(dir)] {
+			return
+		}
+		seenDir[strings.ToLower(dir)] = true
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range ents {
+			if budget--; budget <= 0 {
+				return
+			}
+			name := e.Name()
+			if e.IsDir() {
+				if depth > 0 && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "$") {
+					scan(filepath.Join(dir, name), depth-1)
+				}
+				continue
+			}
+			if !e.Type().IsRegular() {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			for _, i := range want[key{strings.ToLower(composeHangul(name)), info.Size()}] {
+				d := info.ModTime().UnixMilli() - in.Files[i].Mtime
+				if d < 0 {
+					d = -d
+				}
+				if d <= 2000 {
+					found[i] = append(found[i], filepath.Join(dir, name))
+				}
+			}
+		}
+	}
+	for _, d := range a.locateDirs() {
+		scan(d, 1)
+	}
+	for i, f := range found {
+		if len(f) == 1 {
+			out[i] = f[0]
+		}
+	}
+	writeJSON(w, map[string]any{"paths": out})
+}

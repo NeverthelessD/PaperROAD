@@ -142,11 +142,11 @@ function renderHome() {
   }).join('');
   const rec = S.recent.slice(0, 6);
   const recent = rec.length
-    ? `<div class="recent-list">${rec.map((r) => `<button type="button" class="recent-item${r.exists ? '' : ' gone'}" data-act="reveal" data-path="${esc(r.path)}" title="${r.exists ? 'Finder에서 보기' : '파일이 없어졌어요'}">
+    ? `<div class="recent-list">${rec.map((r) => `<button type="button" class="recent-item${r.exists ? '' : ' gone'}" data-act="reveal" data-path="${esc(r.path)}" title="${r.exists ? L.finder : '파일이 없어졌어요'}">
         <span style="color: var(--muted)">${r.folder ? ICON.folder : ICON.file}</span>
         <span class="nm"><b>${esc(r.name)}</b><span>${esc(RECENT_LABEL[r.task] || '')}${r.folder ? ` · ${r.count}개` : ''} · ${esc(r.dir)} · ${ago(r.time)}</span></span>
       </button>`).join('')}</div>`
-    : `<p class="empty">아직 작업한 파일이 없어요. 저장한 결과물이 여기에 쌓이고, 누르면 Finder에서 바로 보여 줘요.</p>`;
+    : `<p class="empty">아직 작업한 파일이 없어요. 저장한 결과물이 여기에 쌓이고, 누르면 ${L.finderIn} 바로 보여 줘요.</p>`;
   return `<div class="scroll"><div class="home">
     ${updateBanner()}
     <section class="hero">
@@ -171,7 +171,7 @@ function renderHome() {
       ${recent}
     </section>
   </div></div>
-  ${footer('v' + (S.settings.build || '') + ' · 모든 작업은 이 맥 안에서만 처리돼요')}`;
+  ${footer('v' + (S.settings.build || '') + ` · 모든 작업은 이 ${L.pc} 안에서만 처리돼요`)}`;
 }
 
 async function loadRecent() {
@@ -369,7 +369,7 @@ function renderMerge() {
         <button type="button" class="btn sm" data-act="rotate">${ICON.rot16}회전</button>
         <button type="button" class="btn sm" data-act="delete" style="color: var(--danger)">${ICON.trash16}삭제</button>
         <button type="button" class="btn sm ghost" data-act="sel-none">선택 해제</button></div>`
-    : `<p style="margin: 0; font-size: 14px; color: var(--muted)">페이지를 끌어서 순서를 바꾸고, 누르면 회전 · 삭제 버튼이 나와요. ⌘ 키를 누른 채 누르면 여러 쪽을 고를 수 있어요.</p>`;
+    : `<p style="margin: 0; font-size: 14px; color: var(--muted)">페이지를 끌어서 순서를 바꾸고, 누르면 회전 · 삭제 버튼이 나와요. ${L.cmdKey} 키를 누른 채 누르면 여러 쪽을 고를 수 있어요.</p>`;
   return `${toolbar(t.title, flow, right)}
     <div class="workarea">
       <aside class="panel left" data-drop="here">
@@ -382,7 +382,7 @@ function renderMerge() {
         <div class="grid" id="pageGrid">${tiles}</div>
       </section>
     </div>
-    ${footer(`총 ${M.pages.length}쪽 · ⌘Z 되돌리기`)}`;
+    ${footer(`총 ${M.pages.length}쪽 · ${L.cmd}Z 되돌리기`)}`;
 }
 
 // ---------------------------------------------------------------- 분할 · 페이지 추출 · JPG
@@ -1055,7 +1055,7 @@ function drawSettings() {
   if (!settingsModal) return;
   const s = S.settings, u = S.update || {};
   const busyUpd = u.status === 'checking' || u.status === 'downloading' || u.status === 'installing';
-  const themes = [['system', '맥 설정 따름'], ['light', '라이트'], ['dark', '다크']];
+  const themes = [['system', L.sysTheme], ['light', '라이트'], ['dark', '다크']];
   $('.sheet', settingsModal.el).innerHTML = `
     <div class="sh"><h2>설정</h2><button type="button" class="btn ghost sm" data-close style="color: var(--accent)">닫기</button></div>
     <div class="sb">

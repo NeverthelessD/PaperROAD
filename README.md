@@ -4,9 +4,11 @@
 
 **[PaperROAD.zip 받기 (macOS · Apple Silicon)](https://github.com/NeverthelessD/PaperROAD/raw/main/download/PaperROAD.zip)**
 
+**[PaperROAD-Windows.zip 받기 (Windows 10 · 11)](https://github.com/NeverthelessD/PaperROAD/raw/main/download/PaperROAD-Windows.zip)**
+
 항상 가장 최신판이에요. zip 안에 앱과 사용 가이드가 함께 들어 있어요.
 
-PDF 페이지 정리 · 변환 앱 (macOS · Apple Silicon) — made by. Nevertheless_D
+PDF 페이지 정리 · 변환 앱 (macOS · Apple Silicon / Windows 10 · 11) — made by. Nevertheless_D
 
 - **합치기 · 순서 바꾸기**: 여러 PDF를 넣고 페이지를 끌어서 순서를 정해 하나로 저장
 - **분할 · 페이지 추출**: 고른 페이지만 새 PDF로 · 몇 쪽씩 · 범위(1-3, 6, 8-)로 나누기 · 전체나 고른 페이지를 JPG로
@@ -25,6 +27,14 @@ PDF 페이지 정리 · 변환 앱 (macOS · Apple Silicon) — made by. Neverth
 
 사용 가이드: [`docs/PaperROAD_사용가이드.png`](docs/PaperROAD_사용가이드.png)
 
+### Windows
+
+1. **앱 받기**에서 `PaperROAD-Windows.zip`을 받아 마우스 오른쪽 단추 → **모두 압축 풀기**.
+2. 풀린 `PaperROAD` 폴더를 문서나 바탕 화면에 두고 `PaperROAD.exe`를 두 번 눌러요. (Edge · Chrome 앱 창으로 열려요)
+3. 파란 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**.
+
+사용 가이드: [`docs/PaperROAD_Windows_사용가이드.png`](docs/PaperROAD_Windows_사용가이드.png) · 설정은 `%LOCALAPPDATA%\PaperROAD` 한 폴더에만 저장돼요.
+
 앱 설정은 `~/Library/Application Support/PaperROAD` 한 폴더에만 저장돼요. 지우려면 앱을 휴지통에 버리고 그 폴더도 지우면 끝이에요.
 
 ## 사용한 오픈소스
@@ -36,11 +46,11 @@ PDF 페이지 정리 · 변환 앱 (macOS · Apple Silicon) — made by. Neverth
 ## 폴더 구조
 
 ```
-app/        PaperROAD.app 껍데기 (Swift · Info.plist · 아이콘)
+app/        PaperROAD.app 껍데기 (Swift · Info.plist · 아이콘) — Windows 는 engine/launcher_windows.go 가 실행기
 engine/     Go 엔진 (로컬 서버 · PDF 작업 · 업데이트) + engine/web 앱 화면
 scripts/    맥 빌드 · 시험 · 릴리스 · 사용 가이드 이미지
-releases/   업데이트 파일 (PaperROAD-x.y.z.zip · latest.json)
-download/   처음 설치용 zip (최신판 1개)
+releases/   업데이트 파일 (맥 PaperROAD-x.y.z.zip · latest.json / Windows PaperROAD-win-x.y.z.zip · latest-win.json)
+download/   처음 설치용 zip (맥 · Windows 각각 최신판 1개)
 docs/       사용 가이드 이미지와 원본(guide.html)
 ```
 
