@@ -1,0 +1,8 @@
+total 280
+drwxr-xr-x   7 runner  staff    224 Dec 16 06:45 .
+drwxr-x---+ 41 runner  staff   1312 Dec 16 06:45 ..
+-rw-r--r--   1 runner  staff  16002 Dec 16 06:45 사진.heic
+-rw-r--r--   1 runner  staff  60009 Dec 16 06:45 사진.jpg
+-rw-r--r--   1 runner  staff  15297 Dec 16 06:45 회의자료.pdf
+-rw-r--r--   1 runner  staff  43730 Dec 16 06:45 사진.png
+-rw-r--r--   1 runner  staff    142 Dec 16 06:45 회의자료.txt
