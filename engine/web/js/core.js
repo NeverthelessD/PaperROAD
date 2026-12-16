@@ -196,9 +196,12 @@ function savedToast(r) {
   $('#toasts').replaceChildren(); // 앞선 알림은 치우고 결과를 잘 보이게
   const what = r.folder ? `${r.name} 폴더에 ${r.count}개` : r.name;
   toast('저장했어요 · ' + what, {
-    sub: r.moved ? `처음 고른 곳에는 저장할 수 없어서 ${r.dir || '다운로드'} 폴더에 저장했어요` : (r.dir ? `${r.dir} 폴더` : ''),
+    sub: r.moved
+      ? `처음 고른 곳에는 저장할 수 없어서 모두 ${r.dir || '다운로드'} 폴더에 저장했어요`
+        + (r.left ? ` · ‘${r.leftDir}’ 폴더에 남은 ${r.left}장은 같은 그림이라 지워도 돼요` : '')
+      : (r.dir ? `${r.dir} 폴더` : ''),
     action: { label: L.finder, run: () => reveal(r.path) },
-    ms: 9000,
+    ms: r.moved ? 15000 : 9000,
   });
   PR.loadRecent && PR.loadRecent();
 }

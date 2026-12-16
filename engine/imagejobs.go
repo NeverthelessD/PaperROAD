@@ -23,14 +23,18 @@ import (
 )
 
 type imageJob struct {
-	item    *Item
-	ext     string
-	task    string
-	dir     string // 그림을 넣을 폴더
-	folder  bool   // 새로 만든 폴더인지
-	moved   bool   // 처음 고른 곳에 저장하지 못해 다운로드 폴더로 옮겼는지
-	written []string
-	created time.Time
+	item   *Item
+	ext    string
+	task   string
+	dir    string // 그림을 넣을 폴더
+	folder bool   // 새로 만든 폴더인지
+	moved  bool   // 처음 고른 곳에 저장하지 못해 다운로드 폴더로 옮겼는지
+	oldDir string // 옮기기 전 폴더
+	// leftover: 다운로드 폴더로 복사했지만 원래 자리에서 지우지 못한 그림 (끝날 때 한 번 더 지워 봐요)
+	leftover []string
+	written  []string
+	created  time.Time
+	mu       sync.Mutex
 }
 
 type ImageJobs struct {
@@ -102,6 +106,32 @@ func (a *App) handleImagesBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "job": id})
 }
 
+// 파일 쓰기 · 지우기 (시험에서 실패를 흉내 내려고 바꿔 끼울 수 있게)
+var (
+	imgWriteFile = os.WriteFile
+	imgRemove    = os.Remove
+	imgRename    = os.Rename
+	imgRetryWait = []time.Duration{300 * time.Millisecond, time.Second, 2 * time.Second}
+)
+
+// writeRetry: 한 번 실패해도 바로 포기하지 않고 잠깐 기다렸다가 다시 써요.
+// iCloud · Google Drive · NAS 처럼 동기화되는 폴더는 새 파일을 올리는 동안 잠깐 쓰기를 막을 때가 있어요.
+func writeRetry(dir, name string, b []byte) (string, error) {
+	var err error
+	for i := 0; ; i++ {
+		out := uniquePath(dir, name)
+		if err = imgWriteFile(out, b, 0o644); err == nil {
+			return out, nil
+		}
+		imgRemove(out)
+		if i >= len(imgRetryWait) {
+			return out, err
+		}
+		diag.line(fmt.Sprintf("그림 쓰기 다시 해 봄 (%d) · %s · %v", i+1, out, err))
+		time.Sleep(imgRetryWait[i])
+	}
+}
+
 func (a *App) handleImagesPut(w http.ResponseWriter, r *http.Request) {
 	job, ok := a.images.get(r.URL.Query().Get("job"))
 	if !ok {
@@ -125,20 +155,18 @@ func (a *App) handleImagesPut(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, 400, "그림 형식이 맞지 않아요")
 		return
 	}
+	job.mu.Lock() // 한 작업의 그림은 하나씩 (폴더를 옮기는 중에 끼어들지 않게)
+	defer job.mu.Unlock()
 	name := fmt.Sprintf("%s_%d쪽.%s", job.item.Base, p, job.ext)
-	out := uniquePath(job.dir, name)
-	err = os.WriteFile(out, b, 0o644)
+	out, err := writeRetry(job.dir, name, b)
 	if err != nil {
-		os.Remove(out)
 		msg := saveErr("그림", out, err)
-		// 고른 곳(원본 옆 등)에 쓸 수 없으면 다운로드 폴더로 옮겨서 한 번 더 해 봐요
+		// 고른 곳(원본 옆 등)에 계속 쓸 수 없으면, 이미 저장한 그림까지 모두 다운로드 폴더로 옮기고 거기에 이어서 써요
 		if !a.moveImageJob(job) {
 			jsonError(w, 500, msg)
 			return
 		}
-		out = uniquePath(job.dir, name)
-		if err = os.WriteFile(out, b, 0o644); err != nil {
-			os.Remove(out)
+		if out, err = writeRetry(job.dir, name, b); err != nil {
 			jsonError(w, 500, saveErr("그림(다운로드 폴더)", out, err))
 			return
 		}
@@ -150,6 +178,8 @@ func (a *App) handleImagesPut(w http.ResponseWriter, r *http.Request) {
 }
 
 // moveImageJob: 저장 중인 작업을 다운로드 폴더로 옮겨요(이미 저장한 그림도 함께). 옮겼으면 true.
+// 그림은 늘 한 폴더에 모두 있게 해요: 먼저 새 곳에 모두 옮기거나 복사하고, 그다음 원래 것을 지워요.
+// 원래 것을 못 지우면(동기화 폴더가 잠깐 막을 때) 기억해 두었다가 끝날 때 한 번 더 지워 봐요.
 func (a *App) moveImageJob(job *imageJob) bool {
 	d := filepath.Clean(downloadsDir())
 	parent := filepath.Clean(job.dir)
@@ -172,17 +202,26 @@ func (a *App) moveImageJob(job *imageJob) bool {
 		newDir = nd
 	}
 	a.images.mu.Lock()
-	defer a.images.mu.Unlock()
-	var moved []string
-	for _, old := range job.written {
+	written := append([]string(nil), job.written...)
+	a.images.mu.Unlock()
+	var moved, copied []string // copied: 새 곳에 복사만 하고 원래 것은 아직 남아 있는 것
+	for _, old := range written {
 		if !fileExists(old) { // 없어진 것은 건너뛰어요
 			continue
 		}
 		nw := uniquePath(newDir, filepath.Base(old))
-		if err := moveInto(old, nw); err != nil {
+		if err := imgRename(old, nw); err == nil {
+			moved = append(moved, nw)
+			continue
+		}
+		if err := copyPlain(old, nw); err != nil {
 			diag.line(fmt.Sprintf("저장 실패 · 옮기기 · %s · %v", old, err))
-			for _, m := range moved { // 되돌려 놓기
-				moveInto(m, filepath.Join(job.dir, filepath.Base(m)))
+			os.Remove(nw)
+			for _, m := range moved { // 되돌려 놓기 (복사한 것은 새 곳 것만 지우면 돼요)
+				os.Rename(m, filepath.Join(job.dir, filepath.Base(m)))
+			}
+			for _, c := range copied {
+				os.Remove(filepath.Join(newDir, filepath.Base(c)))
 			}
 			if job.folder {
 				os.Remove(newDir)
@@ -190,12 +229,21 @@ func (a *App) moveImageJob(job *imageJob) bool {
 			return false
 		}
 		moved = append(moved, nw)
+		copied = append(copied, old)
 	}
+	for _, old := range copied {
+		if err := imgRemove(old); err != nil && fileExists(old) {
+			job.leftover = append(job.leftover, old)
+		}
+	}
+	oldDir := job.dir
 	if job.folder {
-		os.Remove(job.dir)
+		os.Remove(oldDir)
 	}
-	diag.line(fmt.Sprintf("그림 저장 위치를 다운로드 폴더로 바꿈 · %s → %s", job.dir, newDir))
-	job.dir, job.written, job.moved = newDir, moved, true
+	diag.line(fmt.Sprintf("그림 저장 위치를 다운로드 폴더로 바꿈 · %s → %s (원래 자리에 남은 것 %d)", oldDir, newDir, len(job.leftover)))
+	a.images.mu.Lock()
+	job.dir, job.written, job.moved, job.oldDir = newDir, moved, true, oldDir
+	a.images.mu.Unlock()
 	return true
 }
 
@@ -237,7 +285,19 @@ func (a *App) handleImagesEnd(w http.ResponseWriter, r *http.Request) {
 	}
 	var extra map[string]any
 	if job.moved {
-		extra = map[string]any{"moved": true}
+		left := 0
+		for _, p := range job.leftover { // 그사이 동기화가 끝났으면 이제 지워져요
+			if imgRemove(p) != nil && fileExists(p) {
+				left++
+			}
+		}
+		if job.folder && job.oldDir != "" {
+			os.Remove(job.oldDir)
+		}
+		if left > 0 {
+			diag.line(fmt.Sprintf("원래 자리에 그림 %d장이 남음 · %s", left, job.oldDir))
+		}
+		extra = map[string]any{"moved": true, "left": left, "leftDir": composeHangul(filepath.Base(job.oldDir))}
 	}
 	a.finish(w, job.task, path, len(written), job.folder, extra)
 }

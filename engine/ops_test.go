@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -545,5 +547,91 @@ func TestImagesLongNameAndFallback(t *testing.T) {
 	end = e.call("/api/images/end", map[string]any{"job": job})
 	if end["ok"] != true || end["moved"] != true || filepath.Dir(end["path"].(string)) != downloadsDir() {
 		t.Fatalf("옮겨 저장 end: %v", end)
+	}
+}
+
+// v1.4.2: 고른 폴더에 쓰다가 막혀도 그림이 두 곳으로 나뉘지 않아야 해요 (사용자 신고 2026-12-16)
+func TestImagesSaveFallback(t *testing.T) {
+	putPage := func(e *testEnv, job, pg string) int {
+		req := httptest.NewRequest("POST", "/api/images/put?job="+job+"&p="+pg, bytes.NewReader(noisyJPEG(t, 40, 60, 2, 80)))
+		req.Host = "127.0.0.1"
+		req.Header.Set("x-token", "tok")
+		rec := httptest.NewRecorder()
+		e.handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	origW, origR, origRn, origWait := imgWriteFile, imgRemove, imgRename, imgRetryWait
+	t.Cleanup(func() { imgWriteFile, imgRemove, imgRename, imgRetryWait = origW, origR, origRn, origWait })
+	imgRetryWait = []time.Duration{time.Millisecond, time.Millisecond}
+
+	run := func(name string, failFrom int, transient bool, lockOld bool) (map[string]any, string, string) {
+		e := newTestEnv(t)
+		p := filepath.Join(e.dir, name+".pdf")
+		makePDF(t, p, 4, 100, 140, 40, 60)
+		id := e.open(p)[0]["id"].(string)
+		chosen := filepath.Join(e.dir, "고른폴더")
+		os.MkdirAll(chosen, 0o755)
+		e.call("/api/settings", map[string]any{"saveTo": "ask"})
+		b := e.call("/api/images/begin", map[string]any{"id": id, "ext": "jpg", "count": 4, "task": "toimg", "dir": chosen})
+		job := b["job"].(string)
+		n, fails := 0, 0
+		imgWriteFile = func(path string, data []byte, perm os.FileMode) error {
+			if strings.HasPrefix(path, chosen) {
+				n++
+				if n > failFrom && (!transient || fails < 1) {
+					fails++
+					return os.ErrPermission
+				}
+			}
+			return os.WriteFile(path, data, perm)
+		}
+		imgRemove = func(path string) error {
+			if lockOld && strings.HasPrefix(path, chosen) {
+				return os.ErrPermission
+			}
+			return os.Remove(path)
+		}
+		imgRename = func(a, b string) error {
+			if lockOld {
+				return syscall.EXDEV // 다른 디스크 · 동기화 폴더처럼: 복사로 옮겨요
+			}
+			return os.Rename(a, b)
+		}
+		for _, pg := range []string{"1", "2", "3", "4"} {
+			if c := putPage(e, job, pg); c != 200 {
+				t.Fatalf("%s put %s: %d", name, pg, c)
+			}
+		}
+		end := e.call("/api/images/end", map[string]any{"job": job})
+		return end, chosen, filepath.Join(e.dir, "Downloads")
+	}
+	count := func(dir string) int {
+		n := 0
+		filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() && strings.HasSuffix(p, ".jpg") {
+				n++
+			}
+			return nil
+		})
+		return n
+	}
+
+	// 1) 잠깐 막혔다 풀림 → 다시 써서 모두 고른 폴더에
+	end, chosen, dl := run("잠깐", 1, true, false)
+	if end["moved"] == true || count(chosen) != 4 || count(dl) != 0 {
+		t.Fatalf("잠깐 막힘: %v chosen=%d dl=%d", end, count(chosen), count(dl))
+	}
+	// 2) 계속 막힘 → 이미 쓴 1장까지 모두 다운로드 폴더로, 고른 폴더에는 남지 않음
+	end, chosen, dl = run("계속", 1, false, false)
+	if end["moved"] != true || count(dl) != 4 || count(chosen) != 0 || end["count"].(float64) != 4 {
+		t.Fatalf("계속 막힘: %v chosen=%d dl=%d", end, count(chosen), count(dl))
+	}
+	if fileExists(filepath.Join(chosen, "계속 JPG")) {
+		t.Fatal("빈 폴더가 남음")
+	}
+	// 3) 계속 막힘 + 원래 것을 못 지움 → 다운로드 폴더에 4장 모두 + 남은 1장을 알려 줌
+	end, chosen, dl = run("잠김", 1, false, true)
+	if end["moved"] != true || count(dl) != 4 || end["left"].(float64) != 1 {
+		t.Fatalf("잠김: %v chosen=%d dl=%d", end, count(chosen), count(dl))
 	}
 }
