@@ -1,10 +1,10 @@
 {
-  "version": "1.4.1",
-  "date": "2026-12-13",
-  "zip": "PaperROAD-win-1.4.1.zip",
-  "sha256": "947ddf0e643b23cd9da5636152be0ec4b2bbb0ce627de5afd34703c9c20bf32c",
-  "size": 12764321,
+  "version": "1.4.2",
+  "date": "2026-12-16",
+  "zip": "PaperROAD-win-1.4.2.zip",
+  "sha256": "b880e3dde1d7c2ce091242bc81eb532a736122888c1301a1254521a26c3c4d5f",
+  "size": 12767119,
   "notes": [
-    "Windows 판 첫 버전 — 맥과 같은 기능 (합치기 · 분할 · 회전 · 압축 · 이미지 ↔ PDF · PDF ↔ PPT)"
+    "PDF → 이미지: 고른 폴더에 잠깐 저장이 막혀도 다시 시도해요. 그래도 안 되면 그림을 모두 한 폴더(다운로드)에 모아 저장해요"
   ]
 }
