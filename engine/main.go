@@ -127,6 +127,7 @@ func main() {
 	}
 	go app.watchParent()
 	go app.watchWindow()
+	go app.repairAbandonedImageFolders()
 	go func() { defer recoverLog("autoLoop"); app.upd.autoLoop() }()
 	srv := &http.Server{Handler: hostGuard(recordRequests(app.routes())), ErrorLog: log.Default()}
 	log.Fatal(srv.Serve(ln))

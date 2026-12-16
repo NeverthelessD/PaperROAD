@@ -133,7 +133,7 @@ func (a *App) destDir(src *Item, askDir string) (string, error) {
 
 // uniquePath returns dir/name, adding " (2)" … before the extension when the name is taken.
 func uniquePath(dir, name string) string {
-	name = fitName(name)
+	name = fsName(fitName(name))
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	p := filepath.Join(dir, name)
@@ -145,7 +145,7 @@ func uniquePath(dir, name string) string {
 
 // uniqueDir makes a new folder dir/name (adding " (2)" … when taken).
 func uniqueDir(dir, name string) (string, error) {
-	name = fitName(name)
+	name = fsName(fitName(name))
 	p := filepath.Join(dir, name)
 	for i := 2; fileExists(p); i++ {
 		p = filepath.Join(dir, fmt.Sprintf("%s (%d)", name, i))

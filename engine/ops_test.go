@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -633,5 +635,54 @@ func TestImagesSaveFallback(t *testing.T) {
 	end, chosen, dl = run("잠김", 1, false, true)
 	if end["moved"] != true || count(dl) != 4 || end["left"].(float64) != 1 {
 		t.Fatalf("잠김: %v chosen=%d dl=%d", end, count(chosen), count(dl))
+	}
+}
+
+// v1.4.3: 맥에서 만드는 이름은 Finder 와 같은 풀어 쓴 한글(NFD) — 공유 폴더(NAS)에서 Finder 가 못 찾던 문제 (오류 -43)
+func TestFsNameNFD(t *testing.T) {
+	t.Setenv("PAPERROAD_FAKE_FSNAME", "darwin")
+	dir := t.TempDir()
+	p := uniquePath(dir, "3기 수료자 명단 (사진)_1쪽.jpg")
+	if filepath.Base(p) == "3기 수료자 명단 (사진)_1쪽.jpg" || composeHangul(filepath.Base(p)) != "3기 수료자 명단 (사진)_1쪽.jpg" {
+		t.Fatalf("NFD 가 아님: %q", filepath.Base(p))
+	}
+	if appleNFD("★새가족★ 豈") != norm.NFD.String("★새가족★ ")+"豈" { // 한자 호환 글자(U+F900)는 그대로
+		t.Fatal("애플식 NFD")
+	}
+	d, err := uniqueDir(dir, "보고서 JPG")
+	if err != nil || filepath.Base(d) != norm.NFD.String("보고서 JPG") {
+		t.Fatalf("폴더: %q %v", d, err)
+	}
+	t.Setenv("PAPERROAD_FAKE_FSNAME", "")
+	if filepath.Base(uniquePath(dir, "가나.pdf")) != "가나.pdf" {
+		t.Fatal("맥이 아니면 그대로")
+	}
+}
+
+// 예전 버전이 공유 폴더에 남긴 모아 쓴 이름의 폴더 · 그림을 Finder 가 찾을 수 있는 이름으로 (한 번만)
+func TestRepairAbandonedImageFolders(t *testing.T) {
+	e := newTestEnv(t)
+	t.Setenv("PAPERROAD_FAKE_FSNAME", "darwin")
+	nas := filepath.Join(e.dir, "행정공유")
+	old := filepath.Join(nas, "3기 수료자 명단 (사진) JPG")
+	empty := filepath.Join(nas, "3기 수료자 명단 (사진) JPG (2)")
+	os.MkdirAll(old, 0o755)
+	os.MkdirAll(empty, 0o755)
+	os.WriteFile(filepath.Join(old, "3기 수료자 명단 (사진)_1쪽.jpg"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(nas, "다른 파일.pdf"), []byte("x"), 0o644)
+	log := "12-16 15:21:40 [47917] 그림 저장 위치를 다운로드 폴더로 바꿈 · " + old + " → /Users/x/Downloads/a JPG\n" +
+		"12-16 15:22:02 [47917] 그림 저장 위치를 다운로드 폴더로 바꿈 · " + empty + " → /Users/x/Downloads/a JPG (2)\n" +
+		"12-16 15:22:02 [47917] 그림 저장 위치를 다운로드 폴더로 바꿈 · " + nas + " → /Users/x/Downloads\n"
+	os.WriteFile(filepath.Join(app.support, "launcher.log"), []byte(log), 0o644)
+	app.repairAbandonedImageFolders()
+	nd := filepath.Join(nas, norm.NFD.String("3기 수료자 명단 (사진) JPG"))
+	if !fileExists(filepath.Join(nd, norm.NFD.String("3기 수료자 명단 (사진)_1쪽.jpg"))) || dirExists(old) {
+		t.Fatal("폴더 · 그림 이름을 고치지 않음")
+	}
+	if dirExists(empty) || !fileExists(filepath.Join(nas, "다른 파일.pdf")) || !dirExists(nas) {
+		t.Fatal("빈 폴더만 지워야 함")
+	}
+	if !fileExists(filepath.Join(app.support, "repaired-names-1")) {
+		t.Fatal("한 번만 하도록 표시")
 	}
 }
