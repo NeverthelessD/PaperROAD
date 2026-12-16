@@ -92,7 +92,7 @@ func (a *App) repairAbandonedImageFolders() {
 				if f.IsDir() || n == fsName(n) || !fileRe.MatchString(composeHangul(n)) {
 					continue
 				}
-				if to := filepath.Join(dir, fsName(n)); !fileExists(to) && os.Rename(filepath.Join(dir, n), to) == nil {
+				if to := filepath.Join(dir, fsName(n)); !otherExists(filepath.Join(dir, n), to) && os.Rename(filepath.Join(dir, n), to) == nil {
 					fixed++
 				}
 			}
@@ -103,7 +103,7 @@ func (a *App) repairAbandonedImageFolders() {
 			}
 			to := filepath.Join(parent, fsName(e.Name()))
 			err := errors.New("같은 이름이 이미 있음")
-			if !fileExists(to) {
+			if !otherExists(dir, to) {
 				err = os.Rename(dir, to)
 			}
 			diag.line(fmt.Sprintf("이름 고치기 · %s · 그림 %d장 · 폴더 %v", dir, fixed, err))
@@ -112,4 +112,15 @@ func (a *App) repairAbandonedImageFolders() {
 	if !waiting {
 		os.WriteFile(mark, []byte(time.Now().Format(time.RFC3339)), 0o644)
 	}
+}
+
+// otherExists: to 자리에 from 과 '다른' 파일이 있는지. 맥 디스크(APFS)는 모아 쓴 · 풀어 쓴 이름을 같은 파일로 보니
+// 그때는 이름 모양만 바꾸면 돼요(대소문자만 바꾸는 것처럼).
+func otherExists(from, to string) bool {
+	st2, err := os.Stat(to)
+	if err != nil {
+		return false
+	}
+	st1, err := os.Stat(from)
+	return err != nil || !os.SameFile(st1, st2)
 }

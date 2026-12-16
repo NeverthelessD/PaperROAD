@@ -162,7 +162,9 @@ func uniqueDir(dir, name string) (string, error) {
 const maxNameBytes = 200
 
 func fitName(name string) string {
-	if len(name) <= maxNameBytes {
+	// 길이는 실제로 디스크에 적힐 모양(맥: 풀어 쓴 한글, 한 글자 6~9바이트)으로 재요
+	size := func(x string) int { return len(fsName(x)) }
+	if size(name) <= maxNameBytes {
 		return name
 	}
 	ext := filepath.Ext(name)
@@ -175,13 +177,13 @@ func fitName(name string) string {
 	if i := strings.LastIndexAny(base, "_ "); i > 0 && len(base)-i <= 40 {
 		base, tail = base[:i], base[i:]
 	}
-	room := maxNameBytes - len(ext) - len(tail) - len("…")
+	room := maxNameBytes - size(ext) - size(tail) - len("…")
 	if room < 12 {
-		room, tail = maxNameBytes-len(ext)-len("…"), ""
+		room, tail = maxNameBytes-size(ext)-len("…"), ""
 	}
-	for len(base) > room {
-		_, size := utf8.DecodeLastRuneInString(base)
-		base = base[:len(base)-size]
+	for size(base) > room {
+		_, n := utf8.DecodeLastRuneInString(base)
+		base = base[:len(base)-n]
 	}
 	return strings.TrimRight(base, " .") + "…" + tail + ext
 }

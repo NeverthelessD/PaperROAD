@@ -78,7 +78,9 @@ PDF 페이지 정리 · 변환 앱. macOS (Apple Silicon) + Windows 10/11 (2026-
   모든 결과 이름을 애플식 NFD 로(한자 호환 글자 등 U+2000–2FFF · F900–FAFF · 2F800–2FAFF 는 그대로). 화면 표시는 그대로 NFC.
   + repairAbandonedImageFolders(맥, 한 번만, Support/repaired-names-1): launcher.log 의 "그림 저장 위치를 다운로드 폴더로 바꿈 · <옛 폴더> →"
   줄에 남은 "… JPG/PNG" 폴더와 "_n쪽.jpg" 그림만 NFD 이름으로 바꾸고 빈 폴더는 지움(공유 폴더가 연결돼 있지 않으면 다음에 켤 때 다시).
-  시험: TestFsNameNFD · TestRepairAbandonedImageFolders (리눅스 ext4 = 글자 그대로 비교라 NAS 와 같은 조건).
+  시험: TestFsNameNFD · TestRepairAbandonedImageFolders, 그리고 전체 엔진 시험을 PAPERROAD_FAKE_FSNAME=darwin 으로 한 번 더
+  (리눅스 ext4 = 글자 그대로 비교라 NAS 와 같은 조건 — 시험 안 예상 경로는 fsName() 으로). fitName 길이는 NFD 바이트로 잼.
+  맥 빌드 서버 시험은 이름을 composeHangul 로 비교(맥 디스크는 NFD 로 적힘).
   Windows 는 바뀐 것 없음(버전만 맞춤). 다른 ROAD 앱도 결과 이름을 NFC 로 만들면 NAS 에서 같은 문제 — 고칠 때 fsName 을 가져가기.
 - 2026-12-16 v1.4.2 (맥 · Windows) — 사용자 신고: PDF → 이미지에서 "한 장은 고른 폴더, 나머지는 다운로드 폴더"에 나뉘어 저장되고,
   남은 한 장을 Finder 에서 옮기려니 오류 -43(파일을 찾을 수 없음). 원인(imagejobs.go): 고른 폴더에 그림 쓰기가 한 번만 실패해도 바로

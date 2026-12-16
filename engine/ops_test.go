@@ -15,14 +15,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
+	"testing"
 	"time"
 
-	"golang.org/x/text/unicode/norm"
-	"testing"
-
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"golang.org/x/text/unicode/norm"
 )
 
 // noisyJPEG makes a photo-like JPEG (hard to compress, so the PDF is big).
@@ -209,7 +210,7 @@ func TestMergeReorderRotate(t *testing.T) {
 		t.Fatalf("build: %v", res)
 	}
 	out := res["path"].(string)
-	if filepath.Base(out) != "견적서_합침.pdf" || filepath.Dir(out) != src { // 첫 페이지의 파일 이름
+	if composeHangul(filepath.Base(out)) != "견적서_합침.pdf" || filepath.Dir(out) != src { // 첫 페이지의 파일 이름
 		t.Fatalf("이름/위치: %s", out)
 	}
 	if n := pageCount(t, out); n != 4 {
@@ -224,12 +225,12 @@ func TestMergeReorderRotate(t *testing.T) {
 	}
 	// 같은 이름이 있으면 (2)
 	res = e.call("/api/build", map[string]any{"task": "merge", "pages": []map[string]any{{"id": ib, "p": 1}, {"id": ia, "p": 1}}})
-	if filepath.Base(res["path"].(string)) != "견적서_합침 (2).pdf" {
+	if composeHangul(filepath.Base(res["path"].(string))) != "견적서_합침 (2).pdf" {
 		t.Fatalf("중복 이름: %v", res["path"])
 	}
 	// 한 파일 정리(회전 · 삭제) → _정리됨
 	res = e.call("/api/build", map[string]any{"task": "organize", "pages": []map[string]any{{"id": ia, "p": 2, "r": 270}, {"id": ia, "p": 1}}})
-	if filepath.Base(res["path"].(string)) != "회의자료_정리됨.pdf" || pageCount(t, res["path"].(string)) != 2 {
+	if composeHangul(filepath.Base(res["path"].(string))) != "회의자료_정리됨.pdf" || pageCount(t, res["path"].(string)) != 2 {
 		t.Fatalf("정리: %v", res)
 	}
 	if got := rotations(t, res["path"].(string)); got[0] != 270 {
@@ -253,7 +254,7 @@ func TestSplit(t *testing.T) {
 	id := e.open(p)[0]["id"].(string)
 
 	res := e.call("/api/split", map[string]any{"id": id, "mode": "pick", "pages": []int{6, 2, 3}})
-	if res["ok"] != true || filepath.Base(res["path"].(string)) != "계약서_2-3,6쪽.pdf" || pageCount(t, res["path"].(string)) != 3 {
+	if res["ok"] != true || composeHangul(filepath.Base(res["path"].(string))) != "계약서_2-3,6쪽.pdf" || pageCount(t, res["path"].(string)) != 3 {
 		t.Fatalf("pick: %v", res)
 	}
 	res = e.call("/api/split", map[string]any{"id": id, "mode": "every", "every": 3})
@@ -261,17 +262,17 @@ func TestSplit(t *testing.T) {
 		t.Fatalf("every: %v", res)
 	}
 	files, _ := filepath.Glob(filepath.Join(res["path"].(string), "*.pdf"))
-	if len(files) != 3 || filepath.Base(res["path"].(string)) != "계약서 나눔" {
+	if len(files) != 3 || composeHangul(filepath.Base(res["path"].(string))) != "계약서 나눔" {
 		t.Fatalf("every files: %v", files)
 	}
-	if pageCount(t, filepath.Join(res["path"].(string), "계약서_7-8쪽.pdf")) != 2 {
+	if pageCount(t, filepath.Join(res["path"].(string), fsName("계약서_7-8쪽.pdf"))) != 2 {
 		t.Fatal("마지막 묶음 2쪽")
 	}
 	res = e.call("/api/split", map[string]any{"id": id, "mode": "range", "ranges": "1-3, 6, 8-"})
-	if res["ok"] != true || res["count"].(float64) != 3 || filepath.Base(res["path"].(string)) != "계약서 나눔 (2)" {
+	if res["ok"] != true || res["count"].(float64) != 3 || composeHangul(filepath.Base(res["path"].(string))) != "계약서 나눔 (2)" {
 		t.Fatalf("range: %v", res)
 	}
-	if pageCount(t, filepath.Join(res["path"].(string), "계약서_8쪽.pdf")) != 1 {
+	if pageCount(t, filepath.Join(res["path"].(string), fsName("계약서_8쪽.pdf"))) != 1 {
 		t.Fatal("8- 은 8쪽만")
 	}
 	res = e.call("/api/split", map[string]any{"id": id, "mode": "range", "ranges": "3-12"})
@@ -301,7 +302,7 @@ func TestCompress(t *testing.T) {
 		t.Fatalf("크기 순서가 이상해요: %d %d %d (원본 %d)", low, mid, high, st.Size())
 	}
 	res = e.call("/api/compress/save", map[string]any{"id": id, "level": "mid"})
-	if res["ok"] != true || filepath.Base(res["path"].(string)) != "사진많은자료_압축.pdf" || pageCount(t, res["path"].(string)) != 3 {
+	if res["ok"] != true || composeHangul(filepath.Base(res["path"].(string))) != "사진많은자료_압축.pdf" || pageCount(t, res["path"].(string)) != 3 {
 		t.Fatalf("save: %v", res)
 	}
 }
@@ -317,7 +318,7 @@ func TestImagesToPDFAndRender(t *testing.T) {
 	items := e.open(j, pn)
 	res := e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[0]["id"]}, {"id": items[1]["id"], "r": 90}},
 		"paper": "a4", "orient": "auto", "margin": "narrow", "name": "사진모음"})
-	if res["ok"] != true || filepath.Base(res["path"].(string)) != "사진모음.pdf" {
+	if res["ok"] != true || composeHangul(filepath.Base(res["path"].(string))) != "사진모음.pdf" {
 		t.Fatalf("img2pdf: %v", res)
 	}
 	// 가로 사진 → 가로 A4, 세로 사진을 90도 돌림 → 가로 A4
@@ -325,7 +326,7 @@ func TestImagesToPDFAndRender(t *testing.T) {
 		t.Fatalf("용지 방향: %v", got)
 	}
 	res = e.call("/api/img2pdf", map[string]any{"items": []map[string]any{{"id": items[1]["id"]}}, "paper": "photo", "margin": "none"})
-	if res["ok"] != true || filepath.Base(res["path"].(string)) != "사진모음 (2).pdf" {
+	if res["ok"] != true || composeHangul(filepath.Base(res["path"].(string))) != "사진모음 (2).pdf" {
 		t.Fatalf("photo: %v", res)
 	}
 
@@ -409,10 +410,10 @@ func TestImagesToPDFAndRender(t *testing.T) {
 		}
 	}
 	end := e.call("/api/images/end", map[string]any{"job": job})
-	if end["ok"] != true || filepath.Base(end["path"].(string)) != "계약서 JPG" || end["count"].(float64) != 2 {
+	if end["ok"] != true || composeHangul(filepath.Base(end["path"].(string))) != "계약서 JPG" || end["count"].(float64) != 2 {
 		t.Fatalf("end: %v", end)
 	}
-	if !fileExists(filepath.Join(end["path"].(string), "계약서_3쪽.jpg")) {
+	if !fileExists(filepath.Join(end["path"].(string), fsName("계약서_3쪽.jpg"))) {
 		t.Fatal("계약서_3쪽.jpg 없음")
 	}
 }
@@ -492,7 +493,7 @@ func TestImagesLongNameAndFallback(t *testing.T) {
 	}
 	ents, _ := os.ReadDir(end["path"].(string))
 	for _, en := range ents {
-		if len(en.Name()) > maxNameBytes || !strings.HasSuffix(en.Name(), "쪽.jpg") {
+		if len(en.Name()) > maxNameBytes || !strings.HasSuffix(composeHangul(en.Name()), "쪽.jpg") {
 			t.Fatalf("이름이 길거나 꼬리가 없음: %q (%d)", en.Name(), len(en.Name()))
 		}
 	}
@@ -508,10 +509,10 @@ func TestImagesLongNameAndFallback(t *testing.T) {
 	if rec := put(job, "1"); rec.Code != 200 {
 		t.Fatalf("put 1: %s", rec.Body.String())
 	}
-	jdir := filepath.Join(src, "보고서 JPG")
+	jdir := filepath.Join(src, fsName("보고서 JPG"))
 	os.Chmod(jdir, 0o555) // 쓰기 막기 (root 면 무시돼서 아래에서 폴더를 파일로 바꿔치기)
 	if os.Geteuid() == 0 {
-		os.Rename(filepath.Join(jdir, "보고서_1쪽.jpg"), filepath.Join(src, "keep.jpg"))
+		os.Rename(filepath.Join(jdir, fsName("보고서_1쪽.jpg")), filepath.Join(src, "keep.jpg"))
 		os.Remove(jdir)
 		os.WriteFile(jdir, []byte("x"), 0o644)
 	}
@@ -520,10 +521,10 @@ func TestImagesLongNameAndFallback(t *testing.T) {
 	}
 	end = e.call("/api/images/end", map[string]any{"job": job})
 	if end["ok"] != true || end["moved"] != true || filepath.Dir(end["path"].(string)) != downloadsDir() ||
-		!fileExists(filepath.Join(end["path"].(string), "보고서_2쪽.jpg")) {
+		!fileExists(filepath.Join(end["path"].(string), fsName("보고서_2쪽.jpg"))) {
 		t.Fatalf("옮겨 저장 end: %v", end)
 	}
-	if os.Geteuid() != 0 && !fileExists(filepath.Join(end["path"].(string), "보고서_1쪽.jpg")) {
+	if os.Geteuid() != 0 && !fileExists(filepath.Join(end["path"].(string), fsName("보고서_1쪽.jpg"))) {
 		t.Fatal("먼저 저장한 1쪽도 함께 옮겨야 해요")
 	}
 	os.Chmod(jdir, 0o755)
@@ -643,18 +644,18 @@ func TestFsNameNFD(t *testing.T) {
 	t.Setenv("PAPERROAD_FAKE_FSNAME", "darwin")
 	dir := t.TempDir()
 	p := uniquePath(dir, "3기 수료자 명단 (사진)_1쪽.jpg")
-	if filepath.Base(p) == "3기 수료자 명단 (사진)_1쪽.jpg" || composeHangul(filepath.Base(p)) != "3기 수료자 명단 (사진)_1쪽.jpg" {
+	if filepath.Base(p) != norm.NFD.String("3기 수료자 명단 (사진)_1쪽.jpg") {
 		t.Fatalf("NFD 가 아님: %q", filepath.Base(p))
 	}
 	if appleNFD("★새가족★ 豈") != norm.NFD.String("★새가족★ ")+"豈" { // 한자 호환 글자(U+F900)는 그대로
 		t.Fatal("애플식 NFD")
 	}
 	d, err := uniqueDir(dir, "보고서 JPG")
-	if err != nil || filepath.Base(d) != norm.NFD.String("보고서 JPG") {
+	if err != nil || filepath.Base(d) != norm.NFD.String("보고서 JPG") { // (비교는 글자 그대로)
 		t.Fatalf("폴더: %q %v", d, err)
 	}
 	t.Setenv("PAPERROAD_FAKE_FSNAME", "")
-	if filepath.Base(uniquePath(dir, "가나.pdf")) != "가나.pdf" {
+	if runtime.GOOS != "darwin" && filepath.Base(uniquePath(dir, "가나.pdf")) != "가나.pdf" {
 		t.Fatal("맥이 아니면 그대로")
 	}
 }
@@ -675,11 +676,24 @@ func TestRepairAbandonedImageFolders(t *testing.T) {
 		"12-16 15:22:02 [47917] 그림 저장 위치를 다운로드 폴더로 바꿈 · " + nas + " → /Users/x/Downloads\n"
 	os.WriteFile(filepath.Join(app.support, "launcher.log"), []byte(log), 0o644)
 	app.repairAbandonedImageFolders()
-	nd := filepath.Join(nas, norm.NFD.String("3기 수료자 명단 (사진) JPG"))
-	if !fileExists(filepath.Join(nd, norm.NFD.String("3기 수료자 명단 (사진)_1쪽.jpg"))) || dirExists(old) {
-		t.Fatal("폴더 · 그림 이름을 고치지 않음")
+	// 디스크에 적힌 이름 그대로 확인해요 (맥 디스크는 두 모양을 같게 봐서 fileExists 로는 알 수 없어요)
+	names := func(d string) []string {
+		var out []string
+		ents, _ := os.ReadDir(d)
+		for _, e := range ents {
+			out = append(out, e.Name())
+		}
+		return out
 	}
-	if dirExists(empty) || !fileExists(filepath.Join(nas, "다른 파일.pdf")) || !dirExists(nas) {
+	got := names(nas)
+	want := norm.NFD.String("3기 수료자 명단 (사진) JPG")
+	if len(got) != 2 || !slices.Contains(got, want) {
+		t.Fatalf("폴더 이름을 고치지 않음: %q", got)
+	}
+	if g := names(filepath.Join(nas, want)); len(g) != 1 || g[0] != norm.NFD.String("3기 수료자 명단 (사진)_1쪽.jpg") {
+		t.Fatalf("그림 이름을 고치지 않음: %q", g)
+	}
+	if slices.Contains(got, filepath.Base(empty)) || slices.Contains(got, norm.NFD.String(filepath.Base(empty))) || !fileExists(filepath.Join(nas, "다른 파일.pdf")) {
 		t.Fatal("빈 폴더만 지워야 함")
 	}
 	if !fileExists(filepath.Join(app.support, "repaired-names-1")) {
